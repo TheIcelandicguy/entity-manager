@@ -2176,6 +2176,101 @@ describe('_showRecentRenamesSection (the server-side rename log)', () => {
 });
 
 
+describe('Broken References: Select all and Remove Selected', () => {
+  const scan = {
+    total: 3,
+    sources: [
+      {
+        source: 'dashboard', label: 'dashboard: new-das', target: 'new-das',
+        entities: [
+          { entity_id: 'sensor.rax40v2_cpu_utilisation', reason: null },
+          { entity_id: 'light.stofa_veggljos', reason: null },
+        ],
+      },
+      {
+        source: 'yaml', label: 'automations.yaml', target: 'automations.yaml',
+        entities: [{ entity_id: 'button.rax40v2_restart', reason: null }],
+      },
+    ],
+  };
+
+  async function render(removeReply = () => ({ removed: true })) {
+    const el = makePanel();
+    el._hass.callWS = vi.fn(async msg => (msg.type === 'entity_manager/get_broken_references' ? scan : removeReply(msg)));
+    el._confirmAsync = vi.fn().mockResolvedValue(true);
+    el._showToast = vi.fn();
+    const box = document.createElement('div');
+    await el._showBrokenReferencesSection(box);
+    return { el, box };
+  }
+  const removals = el => el._hass.callWS.mock.calls.map(c => c[0])
+    .filter(m => m.type === 'entity_manager/remove_broken_reference');
+  const hide = (box, id) => { box.querySelector(`.em-brokenref-row[data-entity-id="${id}"]`).style.display = 'none'; };
+
+  it('gives every row a tick box and starts with nothing selected', async () => {
+    const { box } = await render();
+    expect(box.querySelectorAll('.em-brokenref-cb').length).toBe(3);
+    const btn = box.querySelector('.em-brokenref-remove-selected');
+    expect(btn.disabled).toBe(true);
+    expect(btn.textContent).toBe('Remove Selected (0)');
+  });
+
+  it('Select all leaves out rows the search has hidden', async () => {
+    const { box } = await render();
+    hide(box, 'light.stofa_veggljos');
+    const all = box.querySelector('.em-brokenref-select-all');
+    all.checked = true;
+    all.dispatchEvent(new Event('change'));
+    const picked = [...box.querySelectorAll('.em-brokenref-cb')].filter(cb => cb.checked).map(cb => cb.dataset.entityId);
+    expect(picked).toEqual(['sensor.rax40v2_cpu_utilisation', 'button.rax40v2_restart']);
+    expect(box.querySelector('.em-brokenref-remove-selected').textContent).toBe('Remove Selected (2)');
+  });
+
+  it('removes each selected reference with its own source and target', async () => {
+    const { el, box } = await render();
+    hide(box, 'light.stofa_veggljos');
+    const all = box.querySelector('.em-brokenref-select-all');
+    all.checked = true;
+    all.dispatchEvent(new Event('change'));
+    box.querySelector('.em-brokenref-remove-selected').click();
+    await vi.waitFor(() => expect(removals(el).length).toBe(2));
+    expect(removals(el)).toEqual([
+      { type: 'entity_manager/remove_broken_reference', source: 'dashboard', target: 'new-das', entity_id: 'sensor.rax40v2_cpu_utilisation' },
+      { type: 'entity_manager/remove_broken_reference', source: 'yaml', target: 'automations.yaml', entity_id: 'button.rax40v2_restart' },
+    ]);
+    await vi.waitFor(() => expect(el._showToast).toHaveBeenCalledWith('Removed 2 references', 'success'));
+  });
+
+  it('does nothing when the confirmation is declined', async () => {
+    const { el, box } = await render();
+    el._confirmAsync = vi.fn().mockResolvedValue(false);
+    const cb = box.querySelector('.em-brokenref-cb');
+    cb.checked = true;
+    cb.dispatchEvent(new Event('change'));
+    box.querySelector('.em-brokenref-remove-selected').click();
+    await vi.waitFor(() => expect(el._confirmAsync).toHaveBeenCalled());
+    expect(removals(el).length).toBe(0);
+  });
+
+  it('sorts results into removed, refused and failed', async () => {
+    const { el } = await render();
+    el._hass.callWS = vi.fn(async msg => {
+      if (msg.entity_id === 'a.one') return { removed: true };
+      if (msg.entity_id === 'a.two') return { removed: false, message: 'inside a template' };
+      throw new Error('boom');
+    });
+    const res = await el._removeBrokenReferences([
+      { source: 'yaml', target: 'x.yaml', entityId: 'a.one' },
+      { source: 'yaml', target: 'x.yaml', entityId: 'a.two' },
+      { source: 'energy', target: '', entityId: 'a.three' },
+    ]);
+    expect(res.removed.map(r => r.entityId)).toEqual(['a.one']);
+    expect(res.refused).toEqual([{ source: 'yaml', target: 'x.yaml', entityId: 'a.two', message: 'inside a template' }]);
+    expect(res.failed.map(r => [r.entityId, r.message])).toEqual([['a.three', 'boom']]);
+  });
+});
+
+
 describe('Broken References: "now called" from the rename log', () => {
   const scan = nowCalled => ({
     total: 1,
