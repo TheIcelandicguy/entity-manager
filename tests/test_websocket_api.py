@@ -2687,7 +2687,10 @@ async def test_ws_remove_broken_reference_assist_pipeline_success(
             },
         )
         await hass.async_block_till_done(wait_background_tasks=True)
-        mock_update.assert_called_once_with(hass, pipeline, conversation_engine=None)
+        # A pipeline needs an agent: the missing one is replaced, not cleared
+        mock_update.assert_called_once_with(
+            hass, pipeline, conversation_engine="conversation.home_assistant"
+        )
 
     result = conn.send_result.call_args[0][1]
     assert result["removed"] is True

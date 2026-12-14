@@ -230,8 +230,8 @@ allowed. Everything else is WebSocket-only.
   *contains* the ID is pruned, not dropped wholesale. When the ID sits only
   in a field the entry works without (`_OPTIONAL_ENTITY_FIELDS`: an Energy
   source's cost or price entity, a device's `included_in_stat`), that field is
-  cleared and the entry stays. A pipeline's `conversation_engine` is never
-  cleared, since a pipeline cannot be without one. YAML gets its own
+  cleared and the entry stays. A pipeline's dangling `conversation_engine`
+  is set to HA's built-in agent rather than cleared, since a pipeline needs one. YAML gets its own
   text-based `_remove_yaml_list_entry` instead of `_prune_entity`, since
   blind substitution on arbitrary YAML risks corrupting it: it only deletes
   a standalone `- id` block-list line or one element of an inline

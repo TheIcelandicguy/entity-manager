@@ -1477,6 +1477,9 @@ async def _replace_in_persons(
     return out
 
 
+# HA's own agent (``conversation.HOME_ASSISTANT_AGENT``); always present.
+_DEFAULT_CONVERSATION_AGENT = "conversation.home_assistant"
+
 _PIPELINE_ENTITY_FIELDS = (
     "conversation_engine",
     "stt_engine",
@@ -2238,18 +2241,20 @@ async def handle_remove_broken_reference(
             changes = {
                 field: None
                 for field in _PIPELINE_ENTITY_FIELDS
-                if field != "conversation_engine"
-                and getattr(pipeline, field, None) == entity_id
+                if getattr(pipeline, field, None) == entity_id
             }
-            if not changes:
-                if getattr(pipeline, "conversation_engine", None) == entity_id:
+            if "conversation_engine" in changes:
+                # A pipeline needs a conversation agent, so a missing one is
+                # replaced by Home Assistant's built-in agent, not cleared.
+                if entity_id == _DEFAULT_CONVERSATION_AGENT:
                     _not_safe(
-                        f"{entity_id} is this pipeline's conversation agent, and "
-                        "a pipeline cannot be left without one. Choose another "
-                        "agent under Settings > Voice assistants, or use Update "
-                        "to repoint it."
+                        f"{entity_id} is Home Assistant's built-in conversation "
+                        "agent and there is nothing to fall back to. Choose "
+                        "another agent under Settings > Voice assistants."
                     )
                     return
+                changes["conversation_engine"] = _DEFAULT_CONVERSATION_AGENT
+            if not changes:
                 _not_safe(f"{entity_id} is not set on this pipeline any more.")
                 return
             from homeassistant.components.assist_pipeline import (  # noqa: PLC0415
@@ -2265,7 +2270,12 @@ async def handle_remove_broken_reference(
                 {
                     "success": True,
                     "removed": True,
-                    "message": f"Cleared {len(changes)} field(s)",
+                    "message": (
+                        f"Cleared {len(changes)} field(s)"
+                        if "conversation_engine" not in changes
+                        else "Conversation agent set back to Home Assistant's "
+                        "built-in one"
+                    ),
                 },
             )
             return
