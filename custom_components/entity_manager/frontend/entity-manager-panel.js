@@ -19506,14 +19506,56 @@ class EntityManagerPanel extends HTMLElement {
 
   // ---- Aliases -------------------------------------------------------------
 
+  /** The aliases that are text. HA also keeps a null in the list, standing for the entity's own name. */
+  _voiceAliasStrings(raw) {
+    return Array.isArray(raw) ? raw.filter(a => typeof a === 'string' && a) : [];
+  }
+
   async _voiceEntityRows() {
-    const registry = await this._hass.callWS({ type: 'config/entity_registry/list' });
-    return (registry || []).map(e => ({
+    const registry = (await this._hass.callWS({ type: 'config/entity_registry/list' })) || [];
+    // The registry list leaves aliases out; only the full entries carry them.
+    const full = {};
+    try {
+      for (let i = 0; i < registry.length; i += 500) {
+        const entries = await this._hass.callWS({
+          type: 'config/entity_registry/get_entries',
+          entity_ids: registry.slice(i, i + 500).map(e => e.entity_id),
+        });
+        if (entries && typeof entries === 'object') Object.assign(full, entries);
+      }
+    } catch (e) {
+      console.warn('Entity Manager: could not read aliases for the list', e);
+    }
+    return registry.map(e => ({
       entity_id: e.entity_id,
       name: e.name || e.original_name || e.entity_id,
-      aliases: Array.isArray(e.aliases) ? e.aliases.filter(a => typeof a === 'string' && a) : [],
+      aliases: this._voiceAliasStrings(full[e.entity_id]?.aliases ?? e.aliases),
       disabled: !!e.disabled_by,
     })).sort((a, b) => a.entity_id.localeCompare(b.entity_id));
+  }
+
+  /**
+   * Change one entity's aliases, starting from what HA holds right now and not
+   * from what this list last showed: writing a stale list back is how existing
+   * aliases were lost. `edit` gets the stored list (text, plus HA's null for
+   * the entity's own name) and returns the new one. Returns the before and
+   * after lists, or null when nothing could be read or written.
+   */
+  async _editVoiceAliases(row, edit, options = {}) {
+    let current;
+    try {
+      const entry = await this._hass.callWS({ type: 'config/entity_registry/get', entity_id: row.entity_id });
+      if (!entry || !Array.isArray(entry.aliases)) throw new Error('Home Assistant returned no alias list');
+      current = entry.aliases;
+    } catch (e) {
+      if (!options.silent) this._showToast(`Could not read the aliases of ${row.entity_id}: ${e.message || e}`, 'error');
+      return null;
+    }
+    const next = edit([...current]);
+    const changed = next.length !== current.length || next.some((a, i) => a !== current[i]);
+    if (changed && !(await this._setVoiceAliases(row.entity_id, next, current, options))) return null;
+    row.aliases = this._voiceAliasStrings(next);
+    return { before: current, after: next, changed };
   }
 
   async _renderVoiceAliases(body) {
@@ -19617,11 +19659,8 @@ class EntityManagerPanel extends HTMLElement {
         const id = removeBtn.dataset.entity;
         const row = rows.find(r => r.entity_id === id);
         if (!row) return;
-        const next = row.aliases.filter(a => a !== removeBtn.dataset.removeAlias);
-        if (await this._setVoiceAliases(id, next, row.aliases)) {
-          row.aliases = next;
-          renderList();
-        }
+        const gone = removeBtn.dataset.removeAlias;
+        if (await this._editVoiceAliases(row, stored => stored.filter(a => a !== gone))) renderList();
         return;
       }
       const addBtn = e.target.closest('.em-voice-alias-add');
@@ -19631,9 +19670,9 @@ class EntityManagerPanel extends HTMLElement {
         if (!row) return;
         const alias = await this._promptVoiceAlias(row);
         if (!alias) return;
-        const next = [...new Set([...row.aliases, alias])];
-        if (await this._setVoiceAliases(id, next, row.aliases)) {
-          row.aliases = next;
+        const added = await this._editVoiceAliases(row, stored => (stored.includes(alias) ? stored : [...stored, alias]));
+        if (added) {
+          if (!added.changed) this._showToast(`${id} already has that alias`, 'info');
           renderList();
         }
       }
@@ -19647,27 +19686,31 @@ class EntityManagerPanel extends HTMLElement {
         `Add a suggested alias to ${picked.length} ${picked.length === 1 ? 'entity' : 'entities'}? Existing aliases are kept.`,
       );
       if (!ok) return;
-      const before = picked.map(r => ({ entityId: r.entity_id, aliases: [...r.aliases] }));
-      let done = 0;
+      // Only what was really written goes into the undo step
+      const before = [];
+      const after = [];
+      let failed = 0;
       for (const row of picked) {
         const suggestion = this._suggestVoiceAlias(row.name);
         if (!suggestion) continue;
-        const next = [...new Set([...row.aliases, suggestion])];
-        if (await this._setVoiceAliases(row.entity_id, next, row.aliases, { silent: true, undo: false })) {
-          row.aliases = next;
-          done++;
-        }
+        const res = await this._editVoiceAliases(
+          row,
+          stored => (stored.includes(suggestion) ? stored : [...stored, suggestion]),
+          { silent: true, undo: false },
+        );
+        if (!res) { failed++; continue; }
+        if (!res.changed) continue;
+        before.push({ entityId: row.entity_id, aliases: res.before });
+        after.push({ entityId: row.entity_id, aliases: res.after });
       }
-      if (done) {
-        this._pushUndoAction({
-          type: 'voice_aliases_bulk',
-          before,
-          after: picked.map(r => ({ entityId: r.entity_id, aliases: [...r.aliases] })),
-        });
-      }
+      const done = after.length;
+      if (done) this._pushUndoAction({ type: 'voice_aliases_bulk', before, after });
       state.selected.clear();
       renderList();
-      this._showToast(`Added aliases to ${done} ${done === 1 ? 'entity' : 'entities'}`, done ? 'success' : 'warning');
+      this._showToast(
+        `Added aliases to ${done} ${done === 1 ? 'entity' : 'entities'}${failed ? `, ${failed} failed` : ''}`,
+        failed || !done ? 'warning' : 'success',
+      );
     });
 
     renderList();
