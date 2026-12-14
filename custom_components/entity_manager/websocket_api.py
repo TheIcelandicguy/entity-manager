@@ -1149,13 +1149,45 @@ class _Rewriter:
     def __init__(self, mapping: dict[str, str]) -> None:
         self.mapping = mapping
 
+    # ``light.kitchen.png`` is a file that happens to be named after an entity.
+    # Renaming the entity must not rename the file reference, so a token
+    # directly followed by a file extension is left alone.
+    _FILE_EXTENSIONS = (
+        "yaml|yml|json|txt|log|csv|db|py|js|css|html|htm|xml|pdf|zip|ico"
+        "|jpg|jpeg|png|gif|svg|webp|bmp|mp3|mp4|wav|ogg|flac|m4a|mkv|avi"
+    )
+    _FILE_SUFFIX = re.compile(r"\.(?:" + _FILE_EXTENSIONS + r")(?![a-zA-Z0-9_])")
+    _FILE_NAME = re.compile(r"[a-z][a-z0-9_]*\.(?:" + _FILE_EXTENSIONS + r")\Z")
+
+    @classmethod
+    def is_file_name(cls, match: re.Match[str]) -> bool:
+        """True when the token is part of a file name rather than a reference."""
+        return bool(cls._FILE_SUFFIX.match(match.string, match.end()))
+
+    @classmethod
+    def references(cls, text: str) -> list[str]:
+        """The tokens a scan should treat as entity references.
+
+        Stricter than ``sub``: besides ``light.kitchen.png`` it leaves out a
+        token whose own second half is a file extension (``sensor.yaml`` after
+        ``!include``, ``camera.jpg`` in ``/local/camera.jpg``). A scan reports
+        IDs nobody typed in, so a file name must not show up as a broken
+        entity; the price is that an entity literally named ``camera.jpg``
+        would not be reported either.
+        """
+        return [
+            m.group(0)
+            for m in cls._TOKEN.finditer(text)
+            if not cls.is_file_name(m) and not cls._FILE_NAME.match(m.group(0))
+        ]
+
     def sub(self, text: str) -> tuple[str, int]:
         count = 0
 
         def _repl(match: re.Match[str]) -> str:
             nonlocal count
             new = self.mapping.get(match.group(0))
-            if new is None:
+            if new is None or self.is_file_name(match):
                 return match.group(0)
             count += 1
             return new
@@ -1163,7 +1195,11 @@ class _Rewriter:
         return self._TOKEN.sub(_repl, text), count
 
     def count(self, text: str) -> int:
-        return sum(1 for m in self._TOKEN.finditer(text) if m.group(0) in self.mapping)
+        return sum(
+            1
+            for m in self._TOKEN.finditer(text)
+            if m.group(0) in self.mapping and not self.is_file_name(m)
+        )
 
 
 def _replace_in_obj(obj: Any, rewriter: _Rewriter) -> tuple[Any, int]:
@@ -1198,6 +1234,19 @@ def _dict_has_direct_match(obj: dict[Any, Any], entity_id: str) -> bool:
     return any(value == entity_id for value in obj.values() if isinstance(value, str))
 
 
+# Fields of an Energy entry that point at a second entity the entry works
+# without. When only one of these is dangling the entry itself is healthy.
+# The value says what "unset" looks like for that field: the cost fields are
+# stored as null, the parent link is simply absent.
+_OPTIONAL_ENTITY_FIELDS: dict[str, bool] = {
+    "included_in_stat": False,  # False: drop the key
+    "stat_cost": True,  # True: keep the key, set it to None
+    "stat_compensation": True,
+    "entity_energy_price": True,
+    "entity_energy_price_export": True,
+}
+
+
 def _prune_entity(obj: Any, entity_id: str) -> tuple[Any, int]:
     """Return a copy of a JSON-like value with ``entity_id`` removed, plus the count.
 
@@ -1205,7 +1254,9 @@ def _prune_entity(obj: Any, entity_id: str) -> tuple[Any, int]:
     acts where deleting is unambiguous: a list item that is the ID itself, or a
     list item that is a dict whose own direct field holds the ID (a
     single-entity dashboard card, an Energy flow entry) — the whole dict is
-    dropped as one unit. A dict is checked *before* recursing into it, so a
+    dropped as one unit, unless the ID sits only in a field the entry works
+    without (``_OPTIONAL_ENTITY_FIELDS``), which is cleared instead. A dict is
+    checked *before* recursing into it, so a
     card whose ``entities`` sub-list merely contains the ID is pruned, not
     dropped wholesale. A bare scalar field holding the ID directly (not inside
     a list) is left untouched — removing a config entry's only required field
@@ -1221,10 +1272,16 @@ def _prune_entity(obj: Any, entity_id: str) -> tuple[Any, int]:
                 total += 1
                 continue
             if isinstance(item, dict) and _dict_has_direct_match(item, entity_id):
-                if item.get("included_in_stat") == entity_id:
-                    # Only the parent link is dangling: the entry is a healthy
-                    # device, so clear the link instead of dropping the device.
-                    cleared = {k: v for k, v in item.items() if k != "included_in_stat"}
+                dangling = [k for k, v in item.items() if v == entity_id]
+                if all(k in _OPTIONAL_ENTITY_FIELDS for k in dangling):
+                    # Only a secondary link is dangling (the parent device, a
+                    # cost or price entity): the entry is healthy, so clear
+                    # the link instead of dropping the whole source or device.
+                    cleared = {
+                        k: (None if k in dangling else v)
+                        for k, v in item.items()
+                        if not (k in dangling and not _OPTIONAL_ENTITY_FIELDS[k])
+                    }
                     total += 1
                     items.append(cleared)
                     continue
@@ -1556,7 +1613,13 @@ def _scan_manual_references(
     return found
 
 
-_SERVICE_VALUE_KEYS = ("service", "perform_action", "action", "trigger")
+_SERVICE_VALUE_KEYS = (
+    "service",
+    "service_template",
+    "perform_action",
+    "action",
+    "trigger",
+)
 
 # Matches a "service:"/"perform_action:"/"action:" YAML key immediately before
 # the cursor (optionally quoted, optional surrounding whitespace), so a 40-char
@@ -1581,7 +1644,7 @@ _SERVICE_VALUE_KEYS = ("service", "perform_action", "action", "trigger")
 # platform under it (`trigger: button.pressed`), again a domain.name that is
 # not an entity — found live as a "dead" button.pressed in automations.yaml.
 _SERVICE_KEY_RE = re.compile(
-    r"""(?:^|[\s,{\n])["']?(?:service|perform_action|action|trigger)["']?\s*:\s*["']?$"""
+    r"""(?:^|[\s,{\n])["']?(?:service|service_template|perform_action|action|trigger)["']?\s*:\s*["']?$"""
 )
 
 
@@ -1669,7 +1732,7 @@ def _tokens_in_obj(obj: Any, found: set[str]) -> None:
     to or from a literal service name).
     """
     if isinstance(obj, str):
-        found.update(_Rewriter._TOKEN.findall(obj))  # noqa: SLF001
+        found.update(_Rewriter.references(obj))
     elif isinstance(obj, list):
         for item in obj:
             _tokens_in_obj(item, found)
@@ -1759,7 +1822,10 @@ async def handle_get_broken_references(
             """
             text = _blank_yaml_comments(text)
             tokens: set[str] = set()
+            wanted = set(_Rewriter.references(text))
             for match in _Rewriter._TOKEN.finditer(text):  # noqa: SLF001
+                if match.group(0) not in wanted or _Rewriter.is_file_name(match):
+                    continue
                 prefix = text[max(0, match.start() - 40) : match.start()]
                 if _SERVICE_KEY_RE.search(prefix):
                     continue
@@ -2057,6 +2123,10 @@ async def handle_remove_broken_reference(
                 else {}
             )
             dashboard = dashboards.get(target)
+            if dashboard is None and not target:
+                # Home Assistant keys the default dashboard as None; the scan
+                # reports it with an empty target.
+                dashboard = dashboards.get(None)
             if dashboard is None or getattr(dashboard, "mode", None) != "storage":
                 connection.send_error(msg["id"], "not_found", "Dashboard not found")
                 return
@@ -2168,9 +2238,18 @@ async def handle_remove_broken_reference(
             changes = {
                 field: None
                 for field in _PIPELINE_ENTITY_FIELDS
-                if getattr(pipeline, field, None) == entity_id
+                if field != "conversation_engine"
+                and getattr(pipeline, field, None) == entity_id
             }
             if not changes:
+                if getattr(pipeline, "conversation_engine", None) == entity_id:
+                    _not_safe(
+                        f"{entity_id} is this pipeline's conversation agent, and "
+                        "a pipeline cannot be left without one. Choose another "
+                        "agent under Settings > Voice assistants, or use Update "
+                        "to repoint it."
+                    )
+                    return
                 _not_safe(f"{entity_id} is not set on this pipeline any more.")
                 return
             from homeassistant.components.assist_pipeline import (  # noqa: PLC0415
