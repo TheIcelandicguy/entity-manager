@@ -6,6 +6,8 @@ const EM_VERSION = '3.7.6';
 const EM_BULK_CHUNK = 500;
 // How far back the recorder is asked when working out how long an entity has been unavailable.
 const EM_UNAVAILABLE_LOOKBACK_DAYS = 30;
+// A device counts as dead once every enabled entity it has has been unavailable this long.
+const EM_DEAD_DEVICE_DAYS = 7;
 
 // Determine base URL for loading external resources
 const _emScripts = document.querySelectorAll('script[src*="entity-manager-panel"]');
@@ -4417,6 +4419,7 @@ class EntityManagerPanel extends HTMLElement {
                 <li><strong>Stale entities</strong> — no state change in 30+ days — Keep (hide for 30 d), Disable (with confirm), or Remove (with confirm)</li>
                 <li><strong>Duplicate Names</strong>, <strong>Broken References</strong> and <strong>Config Errors</strong> sit in the same view — see their own sections</li>
                 <li><strong>Ghost devices</strong> — devices registered in HA but with zero entities — Open in HA to manage</li>
+                <li><strong>Dead devices</strong> — devices still registered whose every enabled entity has been unavailable for 7 days or more, timed from the recorder so a restart does not reset it. <strong>Keep</strong> hides one for 30 days. <strong>Remove…</strong> takes the device and its entities out of Home Assistant: when the device is the only one its integration entry has (a Shelly, a router), that entry is deleted; otherwise only the device is removed, where its integration allows that. The confirmation says which. It cannot be undone, and what still refers to the entities then appears under Broken References</li>
                 <li><strong>Never Triggered</strong> — automations and scripts that have never run — click ↗ to open the editor</li>
               </ul>
             </div>
@@ -7362,6 +7365,86 @@ class EntityManagerPanel extends HTMLElement {
     );
     return Object.entries(this.deviceInfo || {}).filter(([id]) =>
       !devicesWithEntities.has(id) && !viaParents.has(id));
+  }
+
+  /** Devices that are still registered but look gone: at least one enabled entity has a
+   *  state, and every one of those states is `unavailable` right now. How long that has
+   *  lasted is a recorder question, answered by _computeDeadDevices. */
+  _deadDeviceCandidates() {
+    const byDevice = new Map();
+    (this.data || []).forEach(int => {
+      Object.entries(int.devices || {}).forEach(([id, dev]) => {
+        if (id === 'no_device' || !this.deviceInfo?.[id]) return;
+        const rec = byDevice.get(id) || { id, entityIds: [], liveIds: [], allDown: true };
+        (dev.entities || []).forEach(e => {
+          rec.entityIds.push(e.entity_id);
+          if (e.is_disabled) return;
+          const state = this._hass?.states?.[e.entity_id];
+          if (!state) return;
+          rec.liveIds.push(e.entity_id);
+          if (state.state !== 'unavailable') rec.allDown = false;
+        });
+        byDevice.set(id, rec);
+      });
+    });
+    return [...byDevice.values()].filter(d => d.liveIds.length && d.allDown);
+  }
+
+  /** Dead devices: candidates whose entities have all been unavailable for `minDays`.
+   *  A device is down since its *last* entity dropped. The recorder gives that time; where
+   *  it has nothing for an entity the live timestamp is used, which a restart resets, so
+   *  the mistake that can make is leaving a device out, never listing a healthy one.
+   *  Devices the user chose to keep stay hidden for 30 days. Oldest first. */
+  async _computeDeadDevices(minDays = EM_DEAD_DEVICE_DAYS) {
+    const kept = this._loadFromStorage('em-dead-device-kept', {});
+    const now = Date.now();
+    const candidates = this._deadDeviceCandidates()
+      .filter(d => !(kept[d.id] && now - kept[d.id] < 30 * 86400000));
+    if (!candidates.length) return [];
+    const since = await this._unavailableSince(candidates.flatMap(d => d.liveIds));
+    const cutoff = now - minDays * 86400000;
+    const dead = [];
+    for (const d of candidates) {
+      let downSince = 0, atLeast = false, known = true;
+      for (const id of d.liveIds) {
+        const rec = since.get(id);
+        const ms = rec ? rec.ms : Date.parse(this._hass?.states?.[id]?.last_changed);
+        if (!Number.isFinite(ms)) { known = false; break; }
+        if (ms > downSince) { downSince = ms; atLeast = !!rec?.atLeast; }
+      }
+      if (known && downSince < cutoff) dead.push({ ...d, downSince, atLeast });
+    }
+    return dead.sort((a, b) => a.downSince - b.downSince);
+  }
+
+  /** How a device can be removed, given HA's config entries (entry_id -> entry).
+   *  - `entry`: the device is the only one its single integration entry has, so deleting
+   *    that entry is how Home Assistant removes it (a Shelly, a router integration).
+   *  - `device`: every entry it belongs to lets one device be removed on its own.
+   *  - `manual`: neither holds; only the integration itself can drop it. */
+  _deviceRemovalPlan(deviceId, entriesById) {
+    const entryIds = (this.deviceInfo?.[deviceId]?.config_entries || []).filter(id => entriesById.has(id));
+    if (!entryIds.length) return { kind: 'manual' };
+    if (entryIds.length === 1) {
+      const sharing = Object.values(this.deviceInfo || {})
+        .filter(d => (d.config_entries || []).includes(entryIds[0])).length;
+      if (sharing === 1) return { kind: 'entry', entry: entriesById.get(entryIds[0]) };
+    }
+    if (entryIds.every(id => entriesById.get(id).supports_remove_device)) return { kind: 'device', entryIds };
+    return { kind: 'manual' };
+  }
+
+  /** Carry out a removal plan. Throws with Home Assistant's own message when it refuses. */
+  async _removeDeviceByPlan(deviceId, plan) {
+    if (plan.kind === 'entry') {
+      return this._hass.callApi('DELETE', `config/config_entries/entry/${plan.entry.entry_id}`);
+    }
+    for (const entryId of plan.entryIds) {
+      await this._hass.callWS({
+        type: 'config/device_registry/remove_config_entry', device_id: deviceId, config_entry_id: entryId,
+      });
+    }
+    return {};
   }
 
   /** Never-triggered automations & scripts. Restored remnants are excluded —
@@ -16123,6 +16206,41 @@ class EntityManagerPanel extends HTMLElement {
           compact: true,
         })).join('');
 
+    // ── Section 3b: Dead devices ───────────────────────────────────────
+    const deadDevices = await this._computeDeadDevices();
+    const deadEntries = new Map();
+    if (deadDevices.length) {
+      try {
+        (await this._hass.callWS({ type: 'config_entries/get' })).forEach(e => deadEntries.set(e.entry_id, e));
+      } catch { /* no entries: every row falls back to "open it in Home Assistant" */ }
+    }
+    const deadPlans = new Map(deadDevices.map(d => [d.id, this._deviceRemovalPlan(d.id, deadEntries)]));
+    const deadHtml = deadDevices.length === 0
+      ? `<p style="text-align:center;padding:24px;opacity:0.6">No dead devices — no device has had every entity unavailable for ${EM_DEAD_DEVICE_DAYS} days.</p>`
+      : deadDevices.map(d => {
+          const dev = this.deviceInfo[d.id];
+          const plan = deadPlans.get(d.id);
+          const days = Math.floor((Date.now() - d.downSince) / 86400000);
+          const entry = deadEntries.get((dev.config_entries || [])[0]);
+          const n = d.liveIds.length;
+          const made = [dev.manufacturer, dev.model].filter(Boolean).join(' · ');
+          return this._renderMiniEntityCard({
+            entity_id: d.id,
+            name: dev.name_by_user || dev.name || d.id,
+            infoLine: entry?.title || entry?.domain || '',
+            timeAgo: `${d.atLeast ? '≥ ' : ''}${days}d`,
+            extraClass: 'em-cleanup-dead-row',
+            navigatePath: `/config/devices/device/${d.id}`,
+            compact: true,
+            contentHtml: `<div style="font-size:12px;padding:2px 10px 4px;opacity:0.85">
+              ${made ? `${this._escapeHtml(made)} · ` : ''}${n === 1 ? 'Its one entity has' : `All ${n} entities have`} been unavailable for ${d.atLeast ? 'at least ' : ''}${days} days${
+                plan.kind === 'manual' ? '. Its integration does not let one device be removed from here — open it in Home Assistant' : ''}</div>`,
+            actionsHtml: `
+              <button class="em-dialog-btn em-dialog-btn-secondary em-cleanup-dead-keep" data-device-id="${this._escapeAttr(d.id)}" title="Hide for 30 days">Keep</button>
+              ${plan.kind === 'manual' ? '' : `<button class="em-dialog-btn em-dialog-btn-danger em-cleanup-dead-remove" data-device-id="${this._escapeAttr(d.id)}">Remove…</button>`}`,
+          });
+        }).join('');
+
     // ── Section 4: Never-triggered automations & scripts ──────────────
     const neverTriggered = this._computeNeverTriggered();
 
@@ -16159,6 +16277,10 @@ class EntityManagerPanel extends HTMLElement {
           ${this._collGroup(`Ghost Devices (${ghostDevices.length})`,
             this._sectionHint('Devices registered in HA with zero entities — usually leftovers from removed integrations. Hubs and bridges that other devices connect through are excluded (having no entities of their own is normal for them). Click a card to open the device page in HA, where it can be deleted.', 'help-cleanup') + ghostHtml)}
         </div>
+        <div class="em-sug-section em-sug-mismatch">
+          ${this._collGroup(`Dead Devices (${deadDevices.length})`,
+            this._sectionHint(`Devices still registered in Home Assistant whose every enabled entity has been unavailable for ${EM_DEAD_DEVICE_DAYS} days or more — unplugged, sold, or replaced. The time comes from the recorder, so a restart does not reset it. <b>Keep</b> hides a device for 30 days (a caravan in winter, a seasonal sensor). <b>Remove…</b> takes the device and its entities out of Home Assistant after a confirmation that says exactly what will go; it cannot be undone. Whatever still refers to its entities then shows up under Broken References.`, 'help-cleanup') + deadHtml)}
+        </div>
         <div class="em-sug-section em-sug-naming">
           ${this._collGroup(`Never Triggered (${neverTriggered.length})`,
             this._sectionHint('Automations and scripts that have never run. New or rarely-triggered ones are perfectly normal — treat this as a review list, not junk. Click a card to open it in the editor.', 'help-cleanup') + neverHtml)}
@@ -16185,6 +16307,46 @@ class EntityManagerPanel extends HTMLElement {
     this._reAttachCollapsibles(overlay);
     this._attachDialogSearch(overlay);
     this._renderIgnoredListUI(overlay.querySelector('.em-cleanup-orphaned-container .em-sug-ignored-wrap'), ['orphaned']);
+
+    const deadRow = id => overlay.querySelector(`.em-cleanup-dead-row[data-entity-id="${CSS.escape(id)}"]`);
+    overlay.querySelectorAll('.em-cleanup-dead-keep').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.deviceId;
+        const kept = this._loadFromStorage('em-dead-device-kept', {});
+        kept[id] = Date.now();
+        this._saveToStorage('em-dead-device-kept', kept);
+        deadRow(id)?.remove();
+        this._showToast('Device hidden from Dead Devices for 30 days', 'info');
+      });
+    });
+    overlay.querySelectorAll('.em-cleanup-dead-remove').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.deviceId;
+        const dev = this.deviceInfo?.[id];
+        const plan = deadPlans.get(id);
+        const dead = deadDevices.find(d => d.id === id);
+        if (!dev || !plan || !dead) return;
+        const name = dev.name_by_user || dev.name || id;
+        const n = dead.entityIds.length;
+        const what = `the device “${name}” and its ${n} entit${n === 1 ? 'y' : 'ies'}`;
+        const message = plan.kind === 'entry'
+          ? `Delete the integration entry “${plan.entry.title || plan.entry.domain}” (${plan.entry.domain})?\n\nThis removes ${what} from Home Assistant. It cannot be undone: to get the device back you would set the integration up again.`
+          : `Remove ${what} from Home Assistant?\n\nThis cannot be undone.`;
+        if (!(await this._confirmAsync('Remove device', message))) return;
+        btn.disabled = true;
+        try {
+          const res = await this._removeDeviceByPlan(id, plan);
+          deadRow(id)?.remove();
+          delete this.deviceInfo[id];
+          (this.data || []).forEach(int => { if (int.devices) delete int.devices[id]; });
+          this._configEntrySnapshot = undefined;
+          this._showToast(`Removed ${name}. Anything that still refers to its entities is now under Broken References — refresh and search for its name there.${res?.require_restart ? ' Home Assistant needs a restart to finish.' : ''}`, 'success');
+        } catch (err) {
+          this._showToast(`Home Assistant would not remove ${name}: ${err?.body?.message || err?.message || err}`, 'error');
+          btn.disabled = false;
+        }
+      });
+    });
 
     if (orphanedEntities.length) {
       this._attachDialogBulkListeners(overlay, [
