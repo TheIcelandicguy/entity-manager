@@ -76,7 +76,7 @@ entities) who need to clean up, standardize, and audit their setup efficiently.
 - **Activity Log** — real HA state history grouped by Room → Device → Entity, time ranges 1h–7d.
 - **Health & Cleanup** — unavailable / orphaned / stale entities, ghost devices, never-triggered automations, with Ignore/Restore.
 - **Suggestions** — six colour-coded sections (Health Issues, Disable Candidates, Naming, Area, Area Mismatch, Label Suggestions across 21 semantic categories).
-- **Automations/Scripts/Helpers**, **Templates**, **HACS Store**, **Card Types**, **Browsers** views.
+- **Automations/Scripts/Helpers**, **Templates**, **Marketplace** (HACS Store on an older Home Assistant), **Card Types**, **Browsers** views.
 
 ### Names
 - **Duplicate Names** card in Health & Cleanup: entities whose displayed name repeats their device name, fixed in bulk by
@@ -136,7 +136,11 @@ cannot run from a satellite without user identity.
 - Modern ES6+ browser. Integration has **no Python `requirements`** (empty list in `manifest.json`).
 - `manifest.json`: `integration_type: service`, `iot_class: calculated`, `config_flow: true`, `dependencies: ["frontend"]`.
 
-### HACS (recommended)
+### Marketplace (Home Assistant 2026.11 and later)
+1. Settings → Marketplace → **Add from link** (needs a GitHub account connected there).
+2. Add `https://github.com/TheIcelandicguy/entity-manager`, install, restart HA.
+
+### HACS (Home Assistant 2026.10 and older)
 1. HACS → Integrations → three-dot menu → **Custom repositories**.
 2. Add `https://github.com/TheIcelandicguy/entity-manager` as an **Integration**, install, restart HA.
 
@@ -251,7 +255,7 @@ directly for registry data (`config/area_registry/list`, `config/device_registry
 `config/entity_registry/update`, `homeassistant/expose_entity[/list]`, `assist_pipeline/pipeline/list`)
 and for service calls (`update.install`, `button.press`). Custom EM commands are reserved
 for operations HA doesn't expose cleanly (grouped entity tree, YAML rewriting, recorder
-queries, HACS scanning, config-entry health).
+queries, Marketplace/HACS scanning, config-entry health).
 
 ---
 
@@ -272,7 +276,7 @@ All 27 WebSocket commands are decorated with `@websocket_api.require_admin` +
 | `entity_manager/get_config_entry_health` | — | Config entries not in `loaded` state (excludes deliberately disabled / ignored). |
 | `entity_manager/get_areas_and_floors` | — | Area + floor hierarchy. |
 | `entity_manager/get_last_activity` | `entity_ids` (optional) | Recorder-DB query: last non-unavailable/unknown timestamp (ms) per entity. |
-| `entity_manager/list_hacs_items` | — | Installed HACS integrations/frontend + parsed community store from `.storage`. |
+| `entity_manager/list_hacs_items` | — | Installed integrations/frontend folders + the community store parsed from `.storage`: the Marketplace's, or HACS's on an older HA. |
 | `entity_manager/resolve_voice_target` | `phrase` | Read-only EM routing and entity resolution, candidates and near misses. |
 | `entity_manager/get_voice_status` | — | Sentence file status and intent registration. |
 | `entity_manager/get_broken_references` | — | Entity IDs referenced in YAML, storage dashboards, config entries, persons, Assist pipelines and Energy preferences that exist in neither the registry nor the state machine, with a `reason` when the registry remembers why and a `now_called` when the rename log shows where it went. Writes nothing. |

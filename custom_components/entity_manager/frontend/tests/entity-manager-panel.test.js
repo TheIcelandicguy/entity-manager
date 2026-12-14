@@ -1317,6 +1317,37 @@ describe('_friendlyNamePreview(entityId, typedName)', () => {
   });
 });
 
+describe('Community store: Marketplace or HACS', () => {
+  it('is called Marketplace unless the backend read HACS', () => {
+    const el = makePanel();
+    el.hacsItems = null;
+    expect(el._storeName()).toBe('Marketplace');
+    el.hacsItems = { source: 'marketplace', store: [] };
+    expect(el._storeName()).toBe('Marketplace');
+    el.hacsItems = { source: null, store: [] };
+    expect(el._storeName()).toBe('Marketplace');
+    el.hacsItems = { source: 'hacs', store: [] };
+    expect(el._storeName()).toBe('HACS Store');
+  });
+
+  it('trusts the Marketplace installed flag and ignores a folder that merely shares the name', () => {
+    const el = makePanel();
+    el.hacsItems = { source: 'marketplace' };
+    const folders = new Set(['mushroom']);
+    expect(el._storeItemInstalled({ name: 'lovelace-card-mod', installed: true }, folders)).toBe(true);
+    expect(el._storeItemInstalled({ name: 'mushroom', installed: false }, folders)).toBe(false);
+  });
+
+  it('falls back to folder names for HACS data without the flag', () => {
+    const el = makePanel();
+    el.hacsItems = { source: 'hacs' };
+    const folders = new Set(['mushroom']);
+    expect(el._storeItemInstalled({ name: 'Mushroom' }, folders)).toBe(true);
+    expect(el._storeItemInstalled({ name: 'other' }, folders)).toBe(false);
+  });
+});
+
+
 describe('_awaitFriendlyName(entityId, expected)', () => {
   it('returns as soon as HA reports the new name', async () => {
     const el = makePanel();

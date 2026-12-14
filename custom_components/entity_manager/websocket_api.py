@@ -531,6 +531,115 @@ async def handle_import_entity_states(
     )
 
 
+def _store_item(
+    repo_id: Any, full_name: str, category: str, det: dict[str, Any], new: bool
+) -> dict[str, Any]:
+    manifest = det.get("repository_manifest")
+    return {
+        "id": str(repo_id or ""),
+        "name": full_name.split("/")[-1] if "/" in full_name else full_name,
+        "display_name": (manifest.get("name") if isinstance(manifest, dict) else "")
+        or "",
+        "full_name": full_name,
+        "category": category,
+        "description": det.get("description") or "",
+        "downloads": det.get("downloads") or 0,
+        "stars": det.get("stargazers_count") or 0,
+        "last_updated": det.get("last_updated") or "",
+        "new": new,
+        "installed": bool(det.get("installed")),
+        "version_installed": str(det.get("version_installed") or ""),
+        "last_version": str(det.get("last_version") or ""),
+    }
+
+
+def _read_store_file(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get("data")
+    except Exception:
+        return None
+
+
+def _load_marketplace_storage(base: Path) -> list[dict[str, Any]] | None:
+    """Load the Marketplace store, or None when this install has none.
+
+    Home Assistant 2026.11 replaced HACS with the built-in Marketplace and
+    moved the store to one file, marketplace.repositories: every repository
+    keyed by its ID, with its category and whether it is installed.
+    """
+    path = base / ".storage" / "marketplace.repositories"
+    if not path.exists():
+        return None
+    data = _read_store_file(path)
+    if not isinstance(data, dict):
+        return []
+    return [
+        _store_item(
+            repo_id,
+            repo["full_name"],
+            str(repo.get("category") or "unknown"),
+            repo,
+            bool(repo.get("new")),
+        )
+        for repo_id, repo in data.items()
+        if isinstance(repo, dict) and repo.get("full_name")
+    ]
+
+
+def _load_hacs_storage(base: Path) -> list[dict[str, Any]]:
+    """Load HACS store from hacs.data (category lists) + hacs.repositories (details)."""
+    hacs_data_path = base / ".storage" / "hacs.data"
+    hacs_repos_path = base / ".storage" / "hacs.repositories"
+
+    # Build a detail map keyed by full_name from hacs.repositories
+    details_by_name: dict[str, dict[str, Any]] = {}
+    if hacs_repos_path.exists():
+        repos = _read_store_file(hacs_repos_path)
+        for repo in (repos if isinstance(repos, dict) else {}).values():
+            if isinstance(repo, dict) and repo.get("full_name"):
+                details_by_name[repo["full_name"]] = repo
+
+    # Build store list from hacs.data (categorised repo lists)
+    store: list[dict[str, Any]] = []
+    if not hacs_data_path.exists():
+        return store
+    data = _read_store_file(hacs_data_path)
+    repos_by_cat = (data if isinstance(data, dict) else {}).get("repositories") or {}
+    if not isinstance(repos_by_cat, dict):
+        return store
+    for category, items in repos_by_cat.items():
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            full_name = item.get("full_name") or ""
+            det = details_by_name.get(full_name, {})
+            store.append(
+                _store_item(
+                    item.get("id"),
+                    full_name,
+                    category,
+                    det,
+                    bool(item.get("new") or det.get("new")),
+                )
+            )
+    return store
+
+
+def _load_store(base: Path) -> tuple[str | None, list[dict[str, Any]]]:
+    """Return (source, items) for this install's community store.
+
+    The Marketplace store wins when it exists; an older Home Assistant still
+    has HACS and its two files. Source is None when neither has anything.
+    """
+    store = _load_marketplace_storage(base)
+    if store is not None:
+        return "marketplace", store
+    store = _load_hacs_storage(base)
+    return ("hacs" if store else None), store
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "entity_manager/list_hacs_items",
@@ -543,7 +652,10 @@ async def handle_list_hacs_items(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Handle list HACS-installed items request."""
+    """List community-store items: the Marketplace's, or HACS's on an older HA.
+
+    The command keeps its HACS name; `source` in the reply says which store was read.
+    """
 
     def _list_dirs(path: Path, category: str) -> list[dict[str, Any]]:
         if not path.exists():
@@ -566,56 +678,6 @@ async def handle_list_hacs_items(
             )
         return items
 
-    def _load_hacs_storage(base: Path) -> list[dict[str, Any]]:
-        """Load HACS store from hacs.data (category lists) + hacs.repositories (details)."""
-        hacs_data_path = base / ".storage" / "hacs.data"
-        hacs_repos_path = base / ".storage" / "hacs.repositories"
-
-        # Build a detail map keyed by full_name from hacs.repositories
-        details_by_name: dict[str, dict[str, Any]] = {}
-        if hacs_repos_path.exists():
-            try:
-                raw = json.loads(hacs_repos_path.read_text(encoding="utf-8"))
-                for repo in (raw.get("data") or {}).values():
-                    if isinstance(repo, dict) and repo.get("full_name"):
-                        details_by_name[repo["full_name"]] = repo
-            except Exception:
-                pass
-
-        # Build store list from hacs.data (categorised repo lists)
-        store: list[dict[str, Any]] = []
-        if not hacs_data_path.exists():
-            return store
-        try:
-            raw = json.loads(hacs_data_path.read_text(encoding="utf-8"))
-            repos_by_cat = (raw.get("data") or {}).get("repositories") or {}
-            for category, items in repos_by_cat.items():
-                if not isinstance(items, list):
-                    continue
-                for item in items:
-                    if not isinstance(item, dict):
-                        continue
-                    full_name = item.get("full_name") or ""
-                    repo_id = str(item.get("id") or "")
-                    det = details_by_name.get(full_name, {})
-                    name = full_name.split("/")[-1] if "/" in full_name else full_name
-                    store.append(
-                        {
-                            "id": repo_id,
-                            "name": name,
-                            "full_name": full_name,
-                            "category": category,
-                            "description": det.get("description") or "",
-                            "downloads": det.get("downloads") or 0,
-                            "stars": det.get("stargazers_count") or 0,
-                            "last_updated": det.get("last_updated") or "",
-                            "new": bool(item.get("new") or det.get("new")),
-                        }
-                    )
-        except Exception:
-            pass
-        return store
-
     try:
         base_path = Path(hass.config.path())
         custom_components = base_path / "custom_components"
@@ -631,7 +693,7 @@ async def handle_list_hacs_items(
             new_downloads = [
                 item for item in installed if item.get("mtime", 0) >= new_cutoff_ts
             ]
-            store = _load_hacs_storage(base_path)
+            source, store = _load_store(base_path)
             # Build a set of installed names for the frontend to cross-reference
             installed_names = {item["name"].lower() for item in installed}
             return {
@@ -641,6 +703,7 @@ async def handle_list_hacs_items(
                 "installed_names": list(installed_names),
                 "new_downloads": new_downloads,
                 "store": store,
+                "source": source,
                 "cutoff_days": 7,
             }
 
@@ -1115,7 +1178,7 @@ _STORAGE_REPORT_SKIP = re.compile(
     r"^(core\.(entity_registry|device_registry|restore_state|config_entries)"
     r"|lovelace|person$|assist_pipeline\.|trace\.|auth|http|cloud|onboarding"
     r"|energy$"
-    r"|hacs\.|repairs\.|homeassistant\.exposed_entities|entity_manager_backups"
+    r"|hacs\.|marketplace|repairs\.|homeassistant\.exposed_entities|entity_manager_backups"
     r"|entity_manager_renames"
     r"|google\.|local_calendar\.|local_todo\.|bluetooth\.|backup$)"
     r"|\.(pem|ics)$|bak|pre-|rollback",

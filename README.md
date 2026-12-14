@@ -375,7 +375,7 @@ The stat wall at the top is split in two rows:
 - **Auto / Scripts / Helpers** - automations (with last-triggered + edit navigation), scripts, and input helpers in one view
 - **Templates** - template entities with state, last active, and edit/remove actions
 - **Health & Cleanup** - housekeeping across unavailable/orphaned/stale entities, ghost devices, never-triggered automations
-- **HACS Store** - browse your installed HACS items and the community store
+- **Marketplace** - browse the community store and what you have installed from it. Reads Home Assistant's built-in Marketplace (2026.11 and later), or HACS on an older version, where the card is called HACS Store
 - **Card Types** - inspect dashboards, card type distribution, and entity references
 - **Suggestions** - live count of improvement suggestions across all six suggestion types
 - **Browsers** - browser_mod browsers
@@ -440,7 +440,14 @@ Three-breakpoint responsive layout designed and tested on real Android phones:
 - All touch targets minimum 36×36px on mobile
 ---
 ## Installation
-### HACS (Recommended)
+### Marketplace (Home Assistant 2026.11 and later)
+1. Open **Settings → Marketplace** in Home Assistant
+2. Choose **Add from link** (this needs a GitHub account connected in the Marketplace)
+3. Add `https://github.com/TheIcelandicguy/entity-manager`
+4. Install it
+5. Restart Home Assistant
+
+### HACS (Home Assistant 2026.10 and older)
 1. Open **HACS** in Home Assistant
 2. Go to **Integrations**
 3. Click the three dots menu in the top right
@@ -519,7 +526,7 @@ All commands require admin privileges.
 | `entity_manager/get_entity_details` | `entity_id` | Full entity metadata (registry, device, area, labels) |
 | `entity_manager/get_config_entry_health` | — | Failed/unhealthy config entries |
 | `entity_manager/get_areas_and_floors` | — | Area + floor hierarchy |
-| `entity_manager/list_hacs_items` | — | Installed HACS items + store items |
+| `entity_manager/list_hacs_items` | — | Community store items and what is installed: the Marketplace's, or HACS's on an older Home Assistant (`source` says which) |
 | `entity_manager/get_last_activity` | `entity_ids` (optional) | Recorder-backed last-active timestamps per entity |
 | `entity_manager/enable_entity` | `entity_id` | Enable a single entity |
 | `entity_manager/disable_entity` | `entity_id` | Disable a single entity |
@@ -658,7 +665,7 @@ One dialog reachable from any clickable chip on an entity or device card — are
 
 ![Updates](screenshots/v3/v3%2004%20Main%20View%20-%20Updates%20Filter.png)
 
-### HACS Store
+### Marketplace (HACS Store on Home Assistant 2026.10 and older)
 
 ![HACS Store](screenshots/v3/v3%2016%20HACS%20Store%20View.png)
 
