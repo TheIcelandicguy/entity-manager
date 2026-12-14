@@ -2762,8 +2762,27 @@ class EntityManagerPanel extends HTMLElement {
     });
 
     // "Apply All Matched" button
+    // The tick boxes choose what this button applies: with none ticked it is
+    // "Apply All Matched", with some ticked it applies only those devices.
+    const tickedApplyBtns = () => [...contentEl.querySelectorAll('.em-aa-device-cb:checked')]
+      .map(cb => cb.closest('.em-aa-device-row')?.querySelector('.em-aa-apply-btn'))
+      .filter(Boolean);
+    const syncApplyAllLabel = () => {
+      const btn = contentEl.querySelector('.em-aa-apply-all-btn');
+      if (!btn) return;
+      const ticked = tickedApplyBtns().length;
+      const total = contentEl.querySelectorAll('.em-aa-apply-btn').length;
+      btn.textContent = ticked ? `Apply Selected (${ticked})` : `Apply All Matched (${total})`;
+      btn.disabled = total === 0;
+    };
+    contentEl.querySelectorAll('.em-aa-device-cb').forEach(cb => {
+      cb.addEventListener('click', (e) => e.stopPropagation());
+      cb.addEventListener('change', syncApplyAllLabel);
+    });
+
     contentEl.querySelector('.em-aa-apply-all-btn')?.addEventListener('click', async () => {
-      const allApplyBtns = [...contentEl.querySelectorAll('.em-aa-apply-btn')];
+      const ticked = tickedApplyBtns();
+      const allApplyBtns = ticked.length ? ticked : [...contentEl.querySelectorAll('.em-aa-apply-btn')];
       if (!allApplyBtns.length) return;
       const btn = contentEl.querySelector('.em-aa-apply-all-btn');
       btn.disabled = true; btn.textContent = 'Applying…';
@@ -2808,6 +2827,7 @@ class EntityManagerPanel extends HTMLElement {
       cb.addEventListener('change', () => {
         const group = cb.closest('.em-aa-area-group');
         group?.querySelectorAll('.em-aa-device-cb').forEach(dcb => { dcb.checked = cb.checked; });
+        syncApplyAllLabel();
       });
     });
 
@@ -12440,9 +12460,12 @@ class EntityManagerPanel extends HTMLElement {
     });
 
     // Refresh — invalidate cache and reload
-    contentEl.querySelector('#em-at-refresh')?.addEventListener('click', () => {
+    contentEl.querySelector('#em-at-refresh')?.addEventListener('click', async () => {
       try { localStorage.removeItem('em_lastActivityCache'); } catch {}
-      this._loadLastActivityCache(); // re-fetches from recorder; calls updateView() when done
+      await this._loadLastActivityCache(); // re-fetches from the recorder
+      // This view is built once from the cache, so it has to be built again
+      // to show the new times; the main list's own redraw does not reach it.
+      if (this.content.querySelector('.em-inline-view[data-view="activity-timeline"]')) this._refreshView();
     });
 
     // Row click → entity details
