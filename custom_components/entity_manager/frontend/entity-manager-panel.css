@@ -6031,6 +6031,22 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
   background: color-mix(in srgb, var(--em-warning) 16%, transparent);
 }
 .em-health-pill-icon { color: var(--em-warning); display: inline-flex; flex-shrink: 0; }
+/* The alert turned off: quiet, and only there as the way back to the setting */
+.em-health-alert-off {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  margin-bottom: 10px;
+  background: none;
+  border: 1px dashed var(--em-border);
+  border-radius: 100px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--em-text-secondary);
+  cursor: pointer;
+}
+.em-health-alert-off:hover { border-color: var(--em-primary); color: var(--em-text-primary); }
 .em-health-pill-msg b { font-weight: 800; }
 .em-area-option:hover { background: var(--em-bg-hover); }
 .em-area-clear { color: var(--em-text-secondary); font-style: italic; }
@@ -6339,47 +6355,6 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
   color: var(--em-primary);
 }
 
-/* ===== DRAG AND DROP ===== */
-
-.entity-item[draggable="true"] {
-  cursor: grab;
-}
-
-.entity-item[draggable="true"]:active {
-  cursor: grabbing;
-}
-
-.entity-item.dragging {
-  opacity: 0.5;
-  transform: scale(0.98);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-}
-
-.entity-item.drag-over {
-  background: var(--em-bg-hover);
-}
-
-.entity-item.drag-over-top {
-  border-top: 3px solid var(--em-primary);
-  margin-top: -3px;
-}
-
-.entity-item.drag-over-bottom {
-  border-bottom: 3px solid var(--em-primary);
-  margin-bottom: -3px;
-}
-
-.drag-handle {
-  cursor: grab;
-  padding: 4px;
-  color: var(--em-text-secondary);
-  opacity: 0.5;
-  transition: opacity 0.15s;
-}
-
-.entity-item:hover .drag-handle {
-  opacity: 1;
-}
 
 /* ===== ENTITY STATE PREVIEW ===== */
 

@@ -1033,6 +1033,62 @@ const DEVICES = [
   { id: 'dev_old', name: 'Forstofa skjár' },
 ];
 
+describe('_entityControl(domain, state)', () => {
+  let el;
+  beforeEach(() => { el = makePanel(); });
+
+  it('uses each domain\'s own service instead of turn_on / turn_off', () => {
+    expect(el._entityControl('cover', 'closed')).toMatchObject({ service: 'open_cover', label: 'Open' });
+    expect(el._entityControl('cover', 'open')).toMatchObject({ service: 'close_cover', label: 'Close' });
+    expect(el._entityControl('valve', 'open').service).toBe('close_valve');
+    expect(el._entityControl('lock', 'locked')).toMatchObject({ service: 'unlock', next: 'unlocked' });
+    expect(el._entityControl('lock', 'unlocked').service).toBe('lock');
+    expect(el._entityControl('script', 'off')).toMatchObject({ service: 'turn_on', label: 'Run' });
+    expect(el._entityControl('button', 'unknown').service).toBe('press');
+  });
+
+  it('turns ordinary on/off entities on and off', () => {
+    expect(el._entityControl('light', 'on').service).toBe('turn_off');
+    expect(el._entityControl('light', 'off').service).toBe('turn_on');
+    expect(el._entityControl('climate', 'heat').service).toBe('turn_off');
+    expect(el._entityControl('switch', 'unavailable').service).toBe('turn_on');
+  });
+
+  it('offers nothing for alarm panels and read-only domains', () => {
+    expect(el._entityControl('alarm_control_panel', 'disarmed')).toBeNull();
+    expect(el._entityControl('sensor', '21.5')).toBeNull();
+  });
+});
+
+describe('the health alert threshold', () => {
+  function bannerPanel(threshold, unavailable) {
+    const el = makePanel();
+    const host = document.createElement('div');
+    host.innerHTML = '<div id="em-health-banner"></div>';
+    el.content = host;
+    el.unavailableCount = unavailable;
+    el._loadFromStorage = vi.fn((key, fallback) => (key === 'em-health-alert-threshold' ? threshold : fallback));
+    return { el, banner: host.querySelector('#em-health-banner') };
+  }
+
+  it('0 turns the alert off and leaves a way back to the setting', () => {
+    const { el, banner } = bannerPanel('0', 25);
+    el._updateHealthBanner();
+    expect(banner.querySelector('.em-health-pill')).toBeNull();
+    expect(banner.querySelector('.em-health-alert-off')).not.toBeNull();
+  });
+
+  it('shows the count at or above the threshold and hides below it', () => {
+    const over = bannerPanel('5', 25);
+    over.el._updateHealthBanner();
+    expect(over.banner.querySelector('.em-health-pill-msg').textContent).toContain('25');
+
+    const under = bannerPanel('30', 25);
+    under.el._updateHealthBanner();
+    expect(under.banner.style.display).toBe('none');
+  });
+});
+
 describe('_nameWords and _startsWithWords', () => {
   let el;
   beforeEach(() => { el = makePanel(); });
