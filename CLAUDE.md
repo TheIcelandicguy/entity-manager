@@ -300,6 +300,22 @@ allowed. Everything else is WebSocket-only.
   `npm version`), the README badge, and `EM_VERSION` at the top of
   `entity-manager-panel.js` — the panel prints that constant in its header when
   the panel config carries no version. `check_docs.py` now fails on a stale one.
+- **Dead Devices** (a section of the Cleanup card) lists devices still in the
+  registry whose every enabled entity with a state is `unavailable`, and has
+  been for `EM_DEAD_DEVICE_DAYS` (7). Frontend-only: `_deadDeviceCandidates()`
+  reads `this.data` and live states, `_computeDeadDevices()` dates each one
+  from the recorder through `_unavailableSince` — a device is down since its
+  *last* entity dropped. Where the recorder has nothing it falls back to the
+  live `last_changed`, which a restart resets, so the only mistake it can make
+  is leaving a device out. **Keep** hides one for 30 days (`em-dead-device-kept`).
+  **Remove…** follows `_deviceRemovalPlan()`: when the device is the only one
+  its single config entry has, the entry is deleted (`DELETE
+  config/config_entries/entry/<id>` through `hass.callApi` — the one REST call
+  in the panel, because HA has no WebSocket command for it); otherwise the
+  device is removed with native `config/device_registry/remove_config_entry`,
+  and only when every entry reports `supports_remove_device`. Anything else
+  gets no button. It never removes just the entities: a loaded integration
+  would recreate them. Not undoable, and not on the undo stack.
 - The **Duplicate Names** card in Cleanup & Health finds entities whose displayed
   name repeats their device name — HA composes `<device> <entity>` when
   `has_entity_name` is set, and several integrations already put the device name

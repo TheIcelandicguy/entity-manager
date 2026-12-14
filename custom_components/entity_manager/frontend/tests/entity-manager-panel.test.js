@@ -1743,6 +1743,103 @@ describe('the Voice sidebar action', () => {
 });
 
 
+describe('Dead devices', () => {
+  const DAY = 86400000;
+  const ent = (id, disabled = false) => ({ entity_id: id, is_disabled: disabled });
+  const st = state => ({ state, last_changed: new Date().toISOString() });
+
+  function setup() {
+    const el = makePanel();
+    el.deviceInfo = {
+      router: { id: 'router', name: 'RAX40', config_entries: ['e_router'] },
+      plug: { id: 'plug', name: 'Plug', config_entries: ['e_plug'] },
+      bulb1: { id: 'bulb1', name: 'Bulb 1', config_entries: ['e_hub'] },
+      bulb2: { id: 'bulb2', name: 'Bulb 2', config_entries: ['e_hub'] },
+    };
+    el.data = [
+      { integration: 'netgear', devices: { router: { entities: [ent('sensor.rax_cpu'), ent('switch.rax_guest'), ent('sensor.rax_off', true)] } } },
+      { integration: 'shelly', devices: { plug: { entities: [ent('switch.plug'), ent('sensor.plug_power')] } } },
+      { integration: 'hue', devices: { bulb1: { entities: [ent('light.bulb1')] }, bulb2: { entities: [ent('light.bulb2')] }, no_device: { entities: [ent('sensor.loose')] } } },
+    ];
+    el._hass.states = {
+      'sensor.rax_cpu': st('unavailable'), 'switch.rax_guest': st('unavailable'),
+      'switch.plug': st('unavailable'), 'sensor.plug_power': st('12'),
+      'light.bulb1': st('unavailable'), 'light.bulb2': st('on'), 'sensor.loose': st('unavailable'),
+    };
+    el._loadFromStorage = vi.fn((key, fallback) => fallback);
+    return el;
+  }
+
+  it('picks devices whose every enabled entity is unavailable', () => {
+    const el = setup();
+    const found = el._deadDeviceCandidates();
+    expect(found.map(d => d.id).sort()).toEqual(['bulb1', 'router']);
+    const router = found.find(d => d.id === 'router');
+    expect(router.liveIds).toEqual(['sensor.rax_cpu', 'switch.rax_guest']);
+    expect(router.entityIds.length).toBe(3);
+  });
+
+  it('dates a device from the last entity to drop, and lists it only past the limit', async () => {
+    const el = setup();
+    const now = Date.now();
+    el._unavailableSince = vi.fn(async () => new Map([
+      ['sensor.rax_cpu', { ms: now - 20 * DAY, atLeast: true }],
+      ['switch.rax_guest', { ms: now - 9 * DAY, atLeast: false }],
+      ['light.bulb1', { ms: now - 2 * DAY, atLeast: false }],
+    ]));
+    const dead = await el._computeDeadDevices();
+    expect(dead.map(d => d.id)).toEqual(['router']);
+    expect(Math.floor((now - dead[0].downSince) / DAY)).toBe(9);
+    expect(dead[0].atLeast).toBe(false);
+  });
+
+  it('leaves a device out when the recorder knows nothing and the live state is recent', async () => {
+    const el = setup();
+    el._unavailableSince = vi.fn(async () => new Map());
+    expect(await el._computeDeadDevices()).toEqual([]);
+  });
+
+  it('hides a device the user chose to keep', async () => {
+    const el = setup();
+    const now = Date.now();
+    el._loadFromStorage = vi.fn((key, fallback) => (key === 'em-dead-device-kept' ? { router: now - DAY } : fallback));
+    el._unavailableSince = vi.fn(async () => new Map([
+      ['sensor.rax_cpu', { ms: now - 20 * DAY, atLeast: false }],
+      ['switch.rax_guest', { ms: now - 20 * DAY, atLeast: false }],
+      ['light.bulb1', { ms: now - 20 * DAY, atLeast: false }],
+    ]));
+    expect((await el._computeDeadDevices()).map(d => d.id)).toEqual(['bulb1']);
+  });
+
+  it('plans the removal from what the integration entry allows', () => {
+    const el = setup();
+    const entries = new Map([
+      ['e_router', { entry_id: 'e_router', domain: 'netgear', title: 'RAX40', supports_remove_device: false }],
+      ['e_hub', { entry_id: 'e_hub', domain: 'hue', title: 'Hue', supports_remove_device: true }],
+    ]);
+    expect(el._deviceRemovalPlan('router', entries)).toEqual({ kind: 'entry', entry: entries.get('e_router') });
+    expect(el._deviceRemovalPlan('bulb1', entries)).toEqual({ kind: 'device', entryIds: ['e_hub'] });
+    entries.get('e_hub').supports_remove_device = false;
+    expect(el._deviceRemovalPlan('bulb1', entries)).toEqual({ kind: 'manual' });
+    expect(el._deviceRemovalPlan('plug', entries)).toEqual({ kind: 'manual' });
+  });
+
+  it('deletes the entry for a sole device and removes just the device otherwise', async () => {
+    const el = setup();
+    el._hass.callApi = vi.fn(async () => ({ require_restart: false }));
+    el._hass.callWS = vi.fn(async () => ({}));
+    await el._removeDeviceByPlan('router', { kind: 'entry', entry: { entry_id: 'e_router' } });
+    expect(el._hass.callApi).toHaveBeenCalledWith('DELETE', 'config/config_entries/entry/e_router');
+    expect(el._hass.callWS).not.toHaveBeenCalled();
+    await el._removeDeviceByPlan('bulb1', { kind: 'device', entryIds: ['e_hub'] });
+    expect(el._hass.callWS).toHaveBeenCalledWith({
+      type: 'config/device_registry/remove_config_entry', device_id: 'bulb1', config_entry_id: 'e_hub',
+    });
+    expect(el._hass.callApi).toHaveBeenCalledTimes(1);
+  });
+});
+
+
 describe('Voice exposure safeguards', () => {
   async function setup(count = 2) {
     const el = makePanel();
