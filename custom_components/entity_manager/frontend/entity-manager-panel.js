@@ -4554,7 +4554,7 @@ class EntityManagerPanel extends HTMLElement {
               <ul>
                 <li>Sidebar → Actions → <strong>Area Assignment</strong> lists every device that has no area, grouped by the area suggested for it</li>
                 <li>A suggestion comes from the device name (✨) or from one of your <strong>mapping rules</strong> (📐 Rule); devices nothing matched are listed as unmatched</li>
-                <li><strong>Apply</strong> sets the area on one device, <strong>Apply All</strong> on every device under one area, and <strong>Apply All Matched</strong> on all of them</li>
+                <li><strong>Apply</strong> sets the area on one device, <strong>Apply All</strong> on every device under one area, and <strong>Apply All Matched</strong> on all of them. Tick devices (or an area's own box) and that button becomes <strong>Apply Selected</strong>, applying only those</li>
                 <li><strong>Mapping Rules:</strong> a rule is a pattern and an area. The pattern matches the start of the device name (Prefix), any part of it (Contains), or as a regular expression (Regex); rules are tried in order and the first match wins. The dialog has a box to test a device name against your rules</li>
                 <li>The same rules feed <strong>Area Suggestions</strong> in the Suggestions view</li>
               </ul>
