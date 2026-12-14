@@ -413,6 +413,53 @@ describe('_attachDialogSearch(root)', () => {
     });
   });
 
+  // Two sections built the way the Health & Cleanup view builds them.
+  function buildSections() {
+    const root = document.createElement('div');
+    root.innerHTML = '<input type="search" id="em-stat-search">'
+      + ['sensor.rax_cpu', 'light.stofa'].map(id => `<div class="em-inline-section">${el._collGroup('Group',
+        `<div class="em-mini-card" data-entity-id="${id}"><span class="entity-header-device">${id}</span></div>`)}</div>`).join('');
+    el._attachDialogSearch(root);
+    const type = value => {
+      const input = root.querySelector('#em-stat-search');
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    };
+    return { root, type, sections: [...root.querySelectorAll('.em-inline-section')] };
+  }
+
+  it('keeps a matching group header laid out as a row', () => {
+    const { type, sections } = buildSections();
+    type('rax');
+    expect(sections[0].querySelector('.em-collapsible').style.display).toBe('flex');
+  });
+
+  it('opens the group that holds a match and turns its arrow', () => {
+    const { type, sections } = buildSections();
+    type('rax');
+    expect(sections[0].querySelector('.em-group-body').style.display).toBe('');
+    expect(sections[0].querySelector('.em-collapse-arrow').style.transform).toBe('');
+  });
+
+  it('hides a whole section that has no match, so it leaves no gap', () => {
+    const { type, sections } = buildSections();
+    type('rax');
+    expect(sections[0].style.display).toBe('');
+    expect(sections[1].style.display).toBe('none');
+  });
+
+  it('puts every group back as it was when the search is cleared', () => {
+    const { type, sections } = buildSections();
+    type('rax');
+    type('');
+    sections.forEach(section => {
+      expect(section.style.display).toBe('');
+      expect(section.querySelector('.em-collapsible').style.display).toBe('flex');
+      expect(section.querySelector('.em-group-body').style.display).toBe('none');
+      expect(section.querySelector('.em-collapse-arrow').style.transform).toBe('rotate(-90deg)');
+    });
+  });
+
   it('hides group header when all cards in the group are hidden', () => {
     const root = buildSearchRoot([{ id: 'sensor.xyz', name: 'XYZ' }]);
     el._attachDialogSearch(root);
