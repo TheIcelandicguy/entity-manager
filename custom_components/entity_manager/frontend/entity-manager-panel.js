@@ -4195,7 +4195,7 @@ class EntityManagerPanel extends HTMLElement {
       { id: 'updates',     icon: EM_ICONS.update,      title: 'Updates' },
       { id: 'undo',        icon: EM_ICONS.undo,        title: 'Undo / Redo' },
       { id: 'export',      icon: EM_ICONS.export,      title: 'Export / Import' },
-      { id: 'hacs',        icon: EM_ICONS.cart,        title: 'HACS Store' },
+      { id: 'hacs',        icon: EM_ICONS.cart,        title: 'Marketplace' },
       { id: 'lovelace',    icon: EM_ICONS.dashboard,   title: 'Lovelace Cards' },
       { id: 'activity',    icon: EM_ICONS.activityLog, title: 'Activity Log' },
       { id: 'themes',      icon: EM_ICONS.palette,     title: 'Themes' },
@@ -4489,12 +4489,12 @@ class EntityManagerPanel extends HTMLElement {
             </div>
 
             <div class="help-section" id="help-hacs">
-              <h3>${this._icon(EM_ICONS.cart, '16px')} HACS Store</h3>
+              <h3>${this._icon(EM_ICONS.cart, '16px')} Marketplace</h3>
               <ul>
-                <li>Click the <strong>HACS Store</strong> stat card to browse HACS integrations</li>
-                <li>Search by name, filter by category (Integration, Frontend, etc.)</li>
-                <li>Toggle <em>My Downloads</em> to see only installed items</li>
-                <li>Click any item to open its HACS page in a new tab</li>
+                <li>Click the <strong>Marketplace</strong> stat card to browse the community store: integrations, cards (plugins), themes and templates. Home Assistant 2026.11 replaced HACS with the built-in Marketplace; on an older Home Assistant that still has HACS the card is called <strong>HACS Store</strong> and reads that instead</li>
+                <li>Search by name, filter by category</li>
+                <li>Toggle <em>My Downloads</em> to see only what is installed. Installed items show their version</li>
+                <li>Click any item to open its GitHub page in a new tab. Installing and updating is done in Home Assistant, under <strong>Settings → Marketplace</strong></li>
               </ul>
             </div>
 
@@ -7349,6 +7349,22 @@ class EntityManagerPanel extends HTMLElement {
     });
   }
 
+  /** What this install's community store is called. Home Assistant 2026.11 replaced
+   *  HACS with the built-in Marketplace; the backend says which store it read. Until it
+   *  has answered, or when there is no store at all, use the current name. */
+  _storeName() {
+    return this.hacsItems?.source === 'hacs' ? 'HACS Store' : 'Marketplace';
+  }
+
+  /** Whether a store item is installed. The Marketplace records that per repository;
+   *  HACS data may not, so there the repository name is matched against the folders
+   *  under custom_components and www/community as before. */
+  _storeItemInstalled(item, installedNames) {
+    if (item.installed) return true;
+    if (this.hacsItems?.source === 'marketplace') return false;
+    return installedNames.has((item.name || '').toLowerCase());
+  }
+
   /** Ghost devices = registered devices with zero registry entities — excluding
    *  hubs/bridges that other devices reference as their via_device (a coordinator
    *  with no entities of its own is normal, not a leftover). */
@@ -8913,8 +8929,8 @@ class EntityManagerPanel extends HTMLElement {
           <span class="stat-nav-label">Health &amp; Cleanup</span>
           <span class="stat-nav-value" style="color: ${(this.unavailableCount || 0) + (this.cleanupCount || 0) + (this.configHealthCount || 0) > 0 ? 'var(--em-danger)' : 'var(--em-success)'};">${(this.unavailableCount || 0) + (this.cleanupCount || 0) + (this.configHealthCount || 0)}</span>
         </div>
-        <div class="stat-nav-tile clickable-stat" data-stat-type="hacs" title="Click to view HACS store">
-          <span class="stat-nav-label">HACS Store</span>
+        <div class="stat-nav-tile clickable-stat" data-stat-type="hacs" title="Click to view the ${this._storeName()}">
+          <span class="stat-nav-label">${this._storeName()}</span>
           <span class="stat-nav-value">${this.hacsCount}</span>
         </div>
         <div class="stat-nav-tile clickable-stat" data-stat-type="lovelace" title="Click to view Lovelace cards">
@@ -16802,13 +16818,15 @@ class EntityManagerPanel extends HTMLElement {
           entities = allUnavailEntities.map(s => ({ id: s.entity_id, name: s.attributes.friendly_name || s.entity_id }));
 
         } else if (type === 'hacs') {
-          title = `${this._icon(EM_ICONS.cart, '18px')} HACS Store`;
+          title = `${this._icon(EM_ICONS.cart, '18px')} ${this._storeName()}`;
           color = '#4caf50';
           allowToggle = false;
 
           try {
             const hacsItems = this.hacsItems || await this._hass.callWS({ type: 'entity_manager/list_hacs_items' });
             this.hacsItems = hacsItems;
+            const storeName = this._storeName();
+            title = `${this._icon(EM_ICONS.cart, '18px')} ${storeName}`;
             const store = hacsItems?.store || [];
             const installedNames = new Set((hacsItems?.installed_names || []).map(n => n.toLowerCase()));
             const cutoffDays = hacsItems?.cutoff_days || 7;
@@ -16831,7 +16849,7 @@ class EntityManagerPanel extends HTMLElement {
             });
             const totalCount = store.length;
             const newCount = store.filter(i => i.new).length;
-            const installedCount = store.filter(i => installedNames.has((i.name || '').toLowerCase())).length;
+            const installedCount = store.filter(i => this._storeItemInstalled(i, installedNames)).length;
 
             const filtersHtml = filters.map(f => {
               const count = f.id === 'all' ? totalCount : (catCounts[f.id] || 0);
@@ -16868,13 +16886,14 @@ class EntityManagerPanel extends HTMLElement {
             `;
 
             const renderStoreItem = (item) => {
-              const isInstalled = installedNames.has((item.name || '').toLowerCase());
+              const isInstalled = this._storeItemInstalled(item, installedNames);
               const badges = [
                 isInstalled ? `<span style="background:var(--em-success);color:#fff;padding:2px 8px;border-radius:10px;font-size:0.82em;margin-left:6px;vertical-align:middle">installed</span>` : '',
                 item.new ? `<span style="background:var(--em-warning);color:#fff;padding:2px 8px;border-radius:10px;font-size:0.82em;margin-left:6px;vertical-align:middle">new</span>` : '',
               ].join('');
               const meta = [
                 item.full_name ? this._escapeHtml(item.full_name) : '',
+                isInstalled && item.version_installed ? `installed ${this._escapeHtml(item.version_installed)}` : '',
                 item.downloads ? `⬇ ${item.downloads.toLocaleString()}` : '',
                 item.stars ? `★ ${item.stars}` : '',
                 item.last_updated ? new Date(item.last_updated).toLocaleDateString() : '',
@@ -16889,7 +16908,7 @@ class EntityManagerPanel extends HTMLElement {
                   data-installed="${isInstalled ? '1' : '0'}"
                   title="Open on GitHub">
                   <div class="entity-list-row" style="flex-wrap:wrap;align-items:center">
-                    <span class="entity-list-name" style="font-size:1em;font-weight:600">${this._escapeHtml(item.name)}${badges}</span>
+                    <span class="entity-list-name" style="font-size:1em;font-weight:600">${this._escapeHtml(item.display_name || item.name)}${badges}</span>
                     <span style="font-size:0.85em;opacity:0.75;margin-top:2px;width:100%">${meta}</span>
                   </div>
                   ${desc}
@@ -16900,9 +16919,9 @@ class EntityManagerPanel extends HTMLElement {
             groupedHtml = `
               ${summaryHtml}
               <div class="entity-list-group">
-                <div class="entity-list-group-title">${this._icon(EM_ICONS.cart, '16px')} HACS Store (${totalCount})</div>
+                <div class="entity-list-group-title">${this._icon(EM_ICONS.cart, '16px')} ${storeName} (${totalCount})</div>
                 <p id="hacs-no-results" style="display:none;text-align:center;padding:12px;opacity:0.7;font-style:italic"></p>
-                ${store.length ? store.map(renderStoreItem).join('') : '<p style="text-align:center;padding:12px">No store data available — check HACS is installed</p>'}
+                ${store.length ? store.map(renderStoreItem).join('') : '<p style="text-align:center;padding:12px">No store data available. On Home Assistant 2026.11 or later, open Settings → Marketplace once so it loads its catalogue; on an older version, check HACS is installed.</p>'}
               </div>
             `;
 
@@ -16912,7 +16931,7 @@ class EntityManagerPanel extends HTMLElement {
               category: item.category || 'unknown',
             }));
           } catch {
-            groupedHtml = `<p style="text-align:center;padding:24px;opacity:0.6">HACS store data not available.<br>Ensure HACS is installed and Home Assistant has been restarted.</p>`;
+            groupedHtml = `<p style="text-align:center;padding:24px;opacity:0.6">Store data not available.<br>Entity Manager reads the Marketplace (Home Assistant 2026.11 and later) or HACS on older versions.</p>`;
             entities = [];
           }
         } else if (type === 'lovelace') {
@@ -17015,7 +17034,7 @@ class EntityManagerPanel extends HTMLElement {
             if (hacsData) this.hacsItems = hacsData;
             const hacsInstalledNames = new Set((hacsData?.installed_names || []).map(n => n.toLowerCase()));
             const hacsPlugins = (hacsData?.store || []).filter(i => i.category === 'plugin');
-            const hacsInstalled = hacsPlugins.filter(i => hacsInstalledNames.has((i.name || '').toLowerCase()));
+            const hacsInstalled = hacsPlugins.filter(i => this._storeItemInstalled(i, hacsInstalledNames));
 
             // Match a card type string to an installed HACS plugin
             const findHacsPlugin = (cardType) => {
@@ -17055,7 +17074,7 @@ class EntityManagerPanel extends HTMLElement {
               const badge = isBuiltin
                 ? `<span style="font-size:0.7em;padding:1px 6px;border-radius:10px;background:#e3f2fd;color:#1565c0;font-weight:600;flex-shrink:0">built-in</span>`
                 : hacsPlugin
-                  ? `<span style="font-size:0.7em;padding:1px 6px;border-radius:10px;background:#e8f5e9;color:#2e7d32;font-weight:600;flex-shrink:0">HACS: ${this._escapeHtml(hacsPlugin.name)}</span>`
+                  ? `<span style="font-size:0.7em;padding:1px 6px;border-radius:10px;background:#e8f5e9;color:#2e7d32;font-weight:600;flex-shrink:0">${this._escapeHtml(this._storeName())}: ${this._escapeHtml(hacsPlugin.name)}</span>`
                   : isCustom
                     ? `<span style="font-size:0.7em;padding:1px 6px;border-radius:10px;background:#fff3e0;color:#e65100;font-weight:600;flex-shrink:0">custom</span>`
                     : `<span style="font-size:0.7em;padding:1px 6px;border-radius:10px;background:rgba(128,128,128,0.15);color:inherit;opacity:0.6;flex-shrink:0">unknown</span>`;
@@ -17094,7 +17113,7 @@ class EntityManagerPanel extends HTMLElement {
 
             groupedHtml = [
               `<div class="em-sug-section em-sug-naming">${this._collGroup(`${this._icon(EM_ICONS.dashboard, '16px')} Dashboards (${dashboardStats.length})`, dashHtml)}</div>`,
-              `<div class="em-sug-section em-sug-labels">${this._collGroup(`${this._icon(EM_ICONS.customGroup, '16px')} Card Types (${sortedTypes.length} types · ${totalCards} total · ${hacsInUseCount} HACS)`, cardTypeHtml)}</div>`,
+              `<div class="em-sug-section em-sug-labels">${this._collGroup(`${this._icon(EM_ICONS.customGroup, '16px')} Card Types (${sortedTypes.length} types · ${totalCards} total · ${hacsInUseCount} from the ${this._storeName()})`, cardTypeHtml)}</div>`,
               `<div class="em-sug-section em-sug-area">${this._collGroup(`${this._icon(EM_ICONS.link, '16px')} Entities in Lovelace (${sortedRefs.length})`, entityRefHtml)}</div>`,
             ].join('');
 

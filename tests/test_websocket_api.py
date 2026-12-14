@@ -2246,6 +2246,134 @@ async def test_ws_list_hacs_items_with_no_hacs_installed(
     conn.send_error.assert_not_called()
 
 
+def _write_store(tmp_path: Path, name: str, data: object) -> None:
+    import json
+
+    storage = tmp_path / ".storage"
+    storage.mkdir(exist_ok=True)
+    (storage / name).write_text(json.dumps({"data": data}), encoding="utf-8")
+
+
+async def _list_store(hass: HomeAssistant, tmp_path: Path) -> dict:
+    hass.config.config_dir = str(tmp_path)
+    conn = _mock_conn()
+    handle_list_hacs_items(
+        hass, conn, {"id": 97, "type": "entity_manager/list_hacs_items"}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    conn.send_error.assert_not_called()
+    return conn.send_result.call_args[0][1]
+
+
+async def test_ws_list_hacs_items_reads_the_marketplace_store(
+    hass: HomeAssistant, tmp_path: Path
+) -> None:
+    """Home Assistant 2026.11+ keeps the store in marketplace.repositories."""
+    _write_store(
+        tmp_path,
+        "marketplace.repositories",
+        {
+            "190927524": {
+                "repository_manifest": {"name": "card-mod"},
+                "full_name": "thomasloven/lovelace-card-mod",
+                "category": "plugin",
+                "description": "Add CSS styles",
+                "stargazers_count": 1872,
+                "installed": True,
+                "version_installed": "v4.2.1",
+                "last_version": "v4.2.1",
+            },
+            "1175253288": {
+                "repository_manifest": {"name": "Automation Glance"},
+                "full_name": "mistic100/hass-automation-glance",
+                "category": "plugin",
+                "new": True,
+                "downloads": 3,
+            },
+            "7": "not a repository",
+        },
+    )
+
+    result = await _list_store(hass, tmp_path)
+
+    assert result["source"] == "marketplace"
+    by_name = {item["full_name"]: item for item in result["store"]}
+    assert set(by_name) == {
+        "thomasloven/lovelace-card-mod",
+        "mistic100/hass-automation-glance",
+    }
+    card_mod = by_name["thomasloven/lovelace-card-mod"]
+    assert card_mod["id"] == "190927524"
+    assert card_mod["name"] == "lovelace-card-mod"
+    assert card_mod["display_name"] == "card-mod"
+    assert card_mod["category"] == "plugin"
+    assert card_mod["installed"] is True
+    assert card_mod["version_installed"] == "v4.2.1"
+    assert card_mod["stars"] == 1872
+    glance = by_name["mistic100/hass-automation-glance"]
+    assert glance["installed"] is False
+    assert glance["new"] is True
+    assert glance["downloads"] == 3
+
+
+async def test_ws_list_hacs_items_falls_back_to_hacs(
+    hass: HomeAssistant, tmp_path: Path
+) -> None:
+    """An older Home Assistant has no Marketplace file, only HACS's two."""
+    _write_store(
+        tmp_path,
+        "hacs.data",
+        {"repositories": {"integration": [{"id": 5, "full_name": "a/b", "new": True}]}},
+    )
+    _write_store(
+        tmp_path,
+        "hacs.repositories",
+        {"5": {"full_name": "a/b", "description": "An integration", "installed": True}},
+    )
+
+    result = await _list_store(hass, tmp_path)
+
+    assert result["source"] == "hacs"
+    assert len(result["store"]) == 1
+    item = result["store"][0]
+    assert item["full_name"] == "a/b"
+    assert item["category"] == "integration"
+    assert item["description"] == "An integration"
+    assert item["installed"] is True
+    assert item["new"] is True
+
+
+async def test_ws_list_hacs_items_prefers_the_marketplace_and_survives_a_bad_file(
+    hass: HomeAssistant, tmp_path: Path
+) -> None:
+    _write_store(
+        tmp_path, "hacs.data", {"repositories": {"plugin": [{"full_name": "old/one"}]}}
+    )
+    _write_store(
+        tmp_path,
+        "marketplace.repositories",
+        {"1": {"full_name": "new/one", "category": "theme"}},
+    )
+    result = await _list_store(hass, tmp_path)
+    assert result["source"] == "marketplace"
+    assert [item["full_name"] for item in result["store"]] == ["new/one"]
+
+    (tmp_path / ".storage" / "marketplace.repositories").write_text(
+        "{not json", encoding="utf-8"
+    )
+    result = await _list_store(hass, tmp_path)
+    assert result["source"] == "marketplace"
+    assert result["store"] == []
+
+
+async def test_ws_list_hacs_items_reports_no_source_without_a_store(
+    hass: HomeAssistant, tmp_path: Path
+) -> None:
+    result = await _list_store(hass, tmp_path)
+    assert result["source"] is None
+    assert result["store"] == []
+
+
 async def test_ws_register_template_refuses_unknown_and_registered(
     hass: HomeAssistant,
 ) -> None:

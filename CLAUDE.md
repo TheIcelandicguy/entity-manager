@@ -90,7 +90,7 @@ entity-manager-panel.js  --this.hass.callWS-->  websocket_api.py  -->  HA regist
   `assist_pipeline/pipeline/list`, and services like `update.install` /
   `button.press`. Custom `entity_manager/*` commands are reserved for what HA
   does not expose cleanly — the grouped entity tree, YAML rewriting, recorder
-  queries, HACS scanning, config-entry health. Do not add a command that
+  queries, Marketplace/HACS scanning, config-entry health. Do not add a command that
   duplicates a native API.
 
 ### The 27 commands
@@ -319,6 +319,19 @@ allowed. Everything else is WebSocket-only.
   so 58 of 71 Shelly entries here still read the name their device had on setup
   day. Retitling goes through native `config_entries/update`, and only when the
   entry owns exactly one device — with several, the name is a judgement call.
+- **The community store is the Marketplace now.** Home Assistant 2026.11
+  replaced HACS with a built-in Marketplace and moved the store from HACS's two
+  files to one, `.storage/marketplace.repositories`: every repository keyed by
+  its ID, with `category`, `installed`, `version_installed`, `last_version`.
+  `list_hacs_items` keeps its name but goes through `_load_store()`, which reads
+  that file when it exists and falls back to `hacs.data` + `hacs.repositories`
+  otherwise; `source` in the reply is `marketplace`, `hacs` or null. The panel
+  names the tile and view from it (`_storeName()`: "Marketplace" unless the
+  source is `hacs`). Installed comes from the per-repository flag on the
+  Marketplace; for HACS data without it the old folder-name match remains
+  (`_storeItemInstalled`). The panel only reads and links to GitHub. It never
+  installs anything. Checked against the house's own file on 2026.12.2 (7,843
+  repositories, 48 installed); the HACS path has no live install left to check.
 - The **Voice** view (sidebar Actions and the stats-nav tile, both reaching
   `_openView('voice')` → `_renderVoiceView`) has four tabs, and
   the reason it exists is that HA's own UI does these badly or not at all.
