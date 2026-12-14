@@ -7102,13 +7102,17 @@ class EntityManagerPanel extends HTMLElement {
     if (!entityIds.length) return;
 
     try {
-      const result = await this._hass.callWS({
-        type: 'entity_manager/get_last_activity',
-        entity_ids: entityIds,
-      });
-      this._lastActivityCache = new Map(Object.entries(result || {}));
+      // One call takes at most 5,000 IDs; a larger install asks in batches
+      const result = {};
+      for (let i = 0; i < entityIds.length; i += 5000) {
+        Object.assign(result, await this._hass.callWS({
+          type: 'entity_manager/get_last_activity',
+          entity_ids: entityIds.slice(i, i + 5000),
+        }));
+      }
+      this._lastActivityCache = new Map(Object.entries(result));
       try {
-        localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), data: result || {} }));
+        localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), data: result }));
       } catch { /* storage full — cache in memory only */ }
       // Re-render with accurate timestamps now that the cache is loaded
       this.updateView();
