@@ -8421,9 +8421,9 @@ class EntityManagerPanel extends HTMLElement {
           try {
             const res = await this._bulkSetEnabled(preset.entityIds, isEnable);
             const n = res.success.length;
-            if (n) {
-              this._suppressEntityNotif(res.success, !isEnable);
-              this._pushUndoAction({ type: isEnable ? 'bulk_enable' : 'bulk_disable', entityIds: [...res.success] });
+            if (n) this._suppressEntityNotif(res.success, !isEnable);
+            if (res.changed.length) {
+              this._pushUndoAction({ type: isEnable ? 'bulk_enable' : 'bulk_disable', entityIds: [...res.changed] });
             }
             const done = `${isEnable ? 'Enabled' : 'Disabled'} ${n} entit${n !== 1 ? 'ies' : 'y'} in "${preset.name}"`;
             this._showToast(res.failed.length ? `${done}, failed ${res.failed.length}` : done, res.failed.length ? 'warning' : 'success');
@@ -8846,7 +8846,8 @@ class EntityManagerPanel extends HTMLElement {
 
     // Calculate stats with enabled/disabled breakdown (from statsData — see above)
     const totalIntegrations = statsData.length;
-    const totalDevices = statsData.reduce((sum, int) => sum + Object.keys(int.devices).length, 0);
+    // "no_device" holds an integration's device-less entities; it is not a device
+    const totalDevices = statsData.reduce((sum, int) => sum + Object.keys(int.devices).filter(id => id !== 'no_device').length, 0);
 
     let totalEntities = 0;
     let disabledEntities = 0;
@@ -9864,7 +9865,7 @@ class EntityManagerPanel extends HTMLElement {
         ? '<span class="device-sel-indicator device-sel-all" title="All entities selected">✓</span>'
         : `<span class="device-sel-indicator device-sel-partial" title="${selectedCount}/${totalCount} selected">✓</span>`;
 
-    const devName = this.getDeviceName(deviceId);
+    const devName = deviceId === 'no_device' ? 'No device' : this.getDeviceName(deviceId);
     const deviceIdEsc = this._escapeAttr(deviceId);
     const CAT_BUCKETS = this._categoryMeta().map(m => ({ ...m, match: e => this._categorizeEntity(e) === m.key }));
     // Devices view header pills narrow the entity list (the pill counts stay whole-device)
@@ -10526,8 +10527,14 @@ class EntityManagerPanel extends HTMLElement {
         e.stopPropagation();
         const isEnable = btn.classList.contains('device-enable-all');
         const deviceId = btn.dataset.device;
+        // The card lists its own entities. Looking the device up by ID is wrong for
+        // "no_device": every integration has one, and the first match used to win, so
+        // Disable All on the Script card disabled the automations.
+        const ownIds = btn.closest('[data-device-entities]')?.dataset.deviceEntities;
         let entityIds = [];
-        if (deviceId) {
+        if (ownIds) {
+          entityIds = ownIds.split(',').filter(Boolean);
+        } else if (deviceId) {
           for (const intg of (this.data || [])) {
             const dev = intg.devices[deviceId];
             if (dev) { entityIds = dev.entities.map(en => en.entity_id); break; }
@@ -10939,15 +10946,16 @@ class EntityManagerPanel extends HTMLElement {
     });
   }
 
+  /** Resolves true when the entity is enabled afterwards, false when the call failed. */
   async enableEntity(entityId, skipUndo = false) {
     try {
-      await this._hass.callWS({
+      const res = await this._hass.callWS({
         type: 'entity_manager/enable_entity',
         entity_id: entityId,
       });
       
-      // Push undo action (skip when called from undo/redo)
-      if (!skipUndo) {
+      // Push undo action (skip when called from undo/redo, or when it was enabled already)
+      if (!skipUndo && res?.changed !== false) {
         this._pushUndoAction({
           type: 'enable',
           entityId: entityId
@@ -10963,22 +10971,25 @@ class EntityManagerPanel extends HTMLElement {
         this.loadData();
         this._showToast(`Enabled ${entityId}`);
       }
+      return true;
     } catch (error) {
       // Undo/redo must see the failure to restore their stacks
       if (skipUndo) throw error;
       this.showErrorDialog(`Error enabling entity: ${error.message}`);
+      return false;
     }
   }
 
+  /** Resolves true when the entity is disabled afterwards, false when the call failed. */
   async disableEntity(entityId, skipUndo = false) {
     try {
-      await this._hass.callWS({
+      const res = await this._hass.callWS({
         type: 'entity_manager/disable_entity',
         entity_id: entityId,
       });
 
-      // Push undo action (skip when called from undo/redo)
-      if (!skipUndo) {
+      // Push undo action (skip when called from undo/redo, or when it was disabled already)
+      if (!skipUndo && res?.changed !== false) {
         this._pushUndoAction({
           type: 'disable',
           entityId: entityId
@@ -10993,9 +11004,11 @@ class EntityManagerPanel extends HTMLElement {
         this.loadData();
         this._showToast(`Disabled ${entityId}`);
       }
+      return true;
     } catch (error) {
       if (skipUndo) throw error;
       this.showErrorDialog(`Error disabling entity: ${error.message}`);
+      return false;
     }
   }
 
@@ -11029,19 +11042,25 @@ class EntityManagerPanel extends HTMLElement {
 
   /**
    * Enable or disable many entities in batches the backend accepts (one call is capped at 500).
-   * Returns the merged `{ success: [ids], failed: [{ entity_id, error }] }`. Throws only when a
-   * call errored and nothing at all succeeded, so callers keep their existing error handling.
+   * Returns the merged `{ success: [ids], failed: [{ entity_id, error }], changed: [ids] }`.
+   * `changed` is the part of `success` that was not already in that state: it is what an undo
+   * step may reverse, since undoing "Enable All" must not disable what was enabled before.
+   * Throws only when a call errored and nothing at all succeeded, so callers keep their
+   * existing error handling.
    */
   async _bulkSetEnabled(entityIds, enable) {
     const type = enable ? 'entity_manager/bulk_enable' : 'entity_manager/bulk_disable';
     const success = [];
     const failed = [];
+    const changed = [];
     let lastError = null;
     for (let i = 0; i < entityIds.length; i += EM_BULK_CHUNK) {
       const chunk = entityIds.slice(i, i + EM_BULK_CHUNK);
       try {
         const res = await this._hass.callWS({ type, entity_ids: chunk });
-        success.push(...(res?.success ?? chunk));
+        const ok = res?.success ?? chunk;
+        success.push(...ok);
+        changed.push(...(Array.isArray(res?.changed) ? res.changed : ok));
         if (res?.failed?.length) failed.push(...res.failed);
       } catch (err) {
         lastError = err;
@@ -11049,7 +11068,7 @@ class EntityManagerPanel extends HTMLElement {
       }
     }
     if (!success.length && lastError) throw lastError;
-    return { success, failed };
+    return { success, failed, changed };
   }
 
   /**
@@ -11095,10 +11114,8 @@ class EntityManagerPanel extends HTMLElement {
       const res = await this._bulkSetEnabled(toDisable, false);
       const succeededIds = res.success;
 
-      if (succeededIds.length) {
-        this._pushUndoAction({ type: 'bulk_disable', entityIds: [...succeededIds] });
-        this._suppressEntityNotif(succeededIds, true);
-      }
+      if (res.changed.length) this._pushUndoAction({ type: 'bulk_disable', entityIds: [...res.changed] });
+      if (succeededIds.length) this._suppressEntityNotif(succeededIds, true);
       succeededIds.forEach(id => this.selectedEntities.delete(id));
       this.updateSelectedCount();
       this.loadData();
@@ -11120,10 +11137,8 @@ class EntityManagerPanel extends HTMLElement {
       const res = await this._bulkSetEnabled(entityIds, true);
       const succeededIds = res.success;
 
-      if (succeededIds.length) {
-        this._pushUndoAction({ type: 'bulk_enable', entityIds: [...succeededIds] });
-        this._suppressEntityNotif(succeededIds, false);
-      }
+      if (res.changed.length) this._pushUndoAction({ type: 'bulk_enable', entityIds: [...res.changed] });
+      if (succeededIds.length) this._suppressEntityNotif(succeededIds, false);
       succeededIds.forEach(id => this.selectedEntities.delete(id));
       this.updateSelectedCount();
       this.loadData();
@@ -11157,9 +11172,9 @@ class EntityManagerPanel extends HTMLElement {
     try {
       const res = await this._bulkSetEnabled(entityIds, isEnable);
       const n = res.success.length;
-      if (n) {
-        this._suppressEntityNotif(res.success, !isEnable);
-        this._pushUndoAction({ type: isEnable ? 'bulk_enable' : 'bulk_disable', entityIds: [...res.success], timestamp: Date.now() });
+      if (n) this._suppressEntityNotif(res.success, !isEnable);
+      if (res.changed.length) {
+        this._pushUndoAction({ type: isEnable ? 'bulk_enable' : 'bulk_disable', entityIds: [...res.changed], timestamp: Date.now() });
       }
       const done = `${isEnable ? 'Enabled' : 'Disabled'} ${n} entit${n !== 1 ? 'ies' : 'y'}`;
       this._showToast(res.failed.length ? `${done}, failed ${res.failed.length}` : done, res.failed.length ? 'warning' : 'success');
@@ -14333,8 +14348,11 @@ class EntityManagerPanel extends HTMLElement {
         for (const cb of checked) {
           const entityId = cb.dataset.entityId;
           try {
-            await this.disableEntity(entityId);
-            dialogBody.querySelector(`.em-sug-row[data-entity-id="${CSS.escape(entityId)}"]`)?.remove();
+            if (await this.disableEntity(entityId)) {
+              // The row the box is in: the same entity can also be listed in another section
+              (cb.closest('.em-sug-row')
+                || dialogBody.querySelector(`.em-sug-row[data-entity-id="${CSS.escape(entityId)}"]`))?.remove();
+            }
           } catch (e) {
             console.warn('[EM] disable entity failed', entityId, e);
             this._showToast(`Failed to disable ${entityId}`, 'error');
@@ -14406,9 +14424,13 @@ class EntityManagerPanel extends HTMLElement {
         const { action, entityId, deviceId } = btn.dataset;
         const card = btn.closest('.em-sug-area-card, .em-sug-row');
         if (action === 'disable') {
+          const label = btn.textContent;
           btn.disabled = true; btn.textContent = '…';
-          await this.disableEntity(entityId);
-          card?.remove();
+          if (await this.disableEntity(entityId)) {
+            card?.remove();
+          } else {
+            btn.disabled = false; btn.textContent = label;
+          }
         } else if (action === 'rename') {
           this.showRenameDialog(entityId);
         } else if (action === 'assign-area') {

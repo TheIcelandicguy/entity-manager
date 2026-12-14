@@ -901,6 +901,63 @@ describe('_loadPillFilters(key)', () => {
   });
 });
 
+describe('enable and disable: what an undo step may reverse', () => {
+  function togglePanel(callWS) {
+    const el = makePanel();
+    el._hass = { ...el._hass, callWS };
+    el._pushUndoAction = vi.fn();
+    el._showToast = vi.fn();
+    el._suppressEntityNotif = vi.fn();
+    el._logActivity = vi.fn();
+    el.loadData = vi.fn();
+    el.updateSelectedCount = vi.fn();
+    el.setLoading = vi.fn();
+    el.showErrorDialog = vi.fn();
+    return el;
+  }
+
+  it('_bulkSetEnabled passes on which entities really changed', async () => {
+    const el = togglePanel(vi.fn().mockResolvedValue({ success: ['light.a', 'light.b'], failed: [], changed: ['light.b'] }));
+    const res = await el._bulkSetEnabled(['light.a', 'light.b'], true);
+    expect(res.success).toEqual(['light.a', 'light.b']);
+    expect(res.changed).toEqual(['light.b']);
+  });
+
+  it('_bulkSetEnabled treats every success as changed when the backend does not say', async () => {
+    const el = togglePanel(vi.fn().mockResolvedValue({ success: ['light.a'], failed: [] }));
+    expect((await el._bulkSetEnabled(['light.a'], true)).changed).toEqual(['light.a']);
+  });
+
+  it('Enable All records only the entities it enabled', async () => {
+    const el = togglePanel(vi.fn().mockResolvedValue({ success: ['light.a', 'light.b'], failed: [], changed: ['light.b'] }));
+    await el.bulkEnableEntities(['light.a', 'light.b']);
+    expect(el._pushUndoAction).toHaveBeenCalledWith({ type: 'bulk_enable', entityIds: ['light.b'] });
+  });
+
+  it('records no undo step when nothing changed', async () => {
+    const el = togglePanel(vi.fn().mockResolvedValue({ success: ['light.a'], failed: [], changed: [] }));
+    await el.bulkDisable(['light.a']);
+    expect(el._pushUndoAction).not.toHaveBeenCalled();
+  });
+
+  it('disableEntity resolves false on failure and true on success', async () => {
+    const failing = togglePanel(vi.fn().mockRejectedValue(new Error('nope')));
+    expect(await failing.disableEntity('light.a')).toBe(false);
+    expect(failing.showErrorDialog).toHaveBeenCalled();
+    expect(failing._pushUndoAction).not.toHaveBeenCalled();
+
+    const working = togglePanel(vi.fn().mockResolvedValue({ success: true, changed: true }));
+    expect(await working.disableEntity('light.a')).toBe(true);
+    expect(working._pushUndoAction).toHaveBeenCalledWith({ type: 'disable', entityId: 'light.a' });
+  });
+
+  it('disabling an entity that was already disabled records no undo step', async () => {
+    const el = togglePanel(vi.fn().mockResolvedValue({ success: true, changed: false }));
+    expect(await el.disableEntity('light.a')).toBe(true);
+    expect(el._pushUndoAction).not.toHaveBeenCalled();
+  });
+});
+
 describe('_filteredActionsHtml(entityIds)', () => {
   it('is empty with no filter, and names the count when there is one', () => {
     const el = makePillPanel();

@@ -128,8 +128,14 @@ allowed. Everything else is WebSocket-only.
 ### Unusual bits
 
 - Bulk ops go through `_bulk_toggle()`, which handles each entity individually
-  and returns `{"success": [...], "failed": [...]}`. The panel depends on that
-  split for accurate toasts and undo — do not collapse it to a boolean.
+  and returns `{"success": [...], "failed": [...], "changed": [...]}`. The panel
+  depends on that split for accurate toasts and undo — do not collapse it to a
+  boolean. `changed` is the part of `success` that was not already in the wanted
+  state, and it is the only part an undo step holds: undoing "Enable All" must
+  not disable what was enabled before. `enable_entity()` / `disable_entity()`
+  return the same fact for one entity, and `disable_entity()` leaves an entity
+  that is already disabled alone, so one its device or integration disabled is
+  not relabelled as disabled by the user.
 - `update_yaml_references` and `register_template` do regex text replacement over
   YAML config files, not semantic YAML parsing. They skip `secrets.yaml` and the
   dirs `custom_components`, `.storage`, `deps`, `tts`, `__pycache__`, `backups`, `snapshots`,

@@ -124,20 +124,38 @@ async def _resolve_trigger_context(
     return "system", None
 
 
-def enable_entity(hass: HomeAssistant, entity_id: str) -> None:
-    """Enable a single entity. Raises ValueError if entity not found."""
+def enable_entity(hass: HomeAssistant, entity_id: str) -> bool:
+    """Enable a single entity. Raises ValueError if entity not found.
+
+    Returns whether anything changed: False for an entity that was already
+    enabled, so a caller can leave it out of an undo step.
+    """
     entity_reg = er.async_get(hass)
-    if not entity_reg.async_get(entity_id):
+    entry = entity_reg.async_get(entity_id)
+    if not entry:
         raise ValueError(f"Entity {entity_id} not found")
+    if entry.disabled_by is None:
+        return False
     entity_reg.async_update_entity(entity_id, disabled_by=None)
+    return True
 
 
-def disable_entity(hass: HomeAssistant, entity_id: str) -> None:
-    """Disable a single entity. Raises ValueError if entity not found."""
+def disable_entity(hass: HomeAssistant, entity_id: str) -> bool:
+    """Disable a single entity. Raises ValueError if entity not found.
+
+    Returns whether anything changed. An entity that is already disabled is
+    left as it is: rewriting it as disabled by the user would lose the record
+    that its device or integration disabled it, and it would then stay off
+    when that device or integration is enabled again.
+    """
     entity_reg = er.async_get(hass)
-    if not entity_reg.async_get(entity_id):
+    entry = entity_reg.async_get(entity_id)
+    if not entry:
         raise ValueError(f"Entity {entity_id} not found")
+    if entry.disabled_by is not None:
+        return False
     entity_reg.async_update_entity(entity_id, disabled_by=er.RegistryEntryDisabler.USER)
+    return True
 
 
 @websocket_api.websocket_command(
@@ -266,8 +284,8 @@ async def handle_enable_entity(
     entity_id = msg["entity_id"]
 
     try:
-        enable_entity(hass, entity_id)
-        connection.send_result(msg["id"], {"success": True})
+        changed = enable_entity(hass, entity_id)
+        connection.send_result(msg["id"], {"success": True, "changed": changed})
     except ValueError as err:
         _LOGGER.error("Error enabling entity %s: %s", entity_id, err)
         connection.send_error(msg["id"], "enable_failed", str(err))
@@ -293,8 +311,8 @@ async def handle_disable_entity(
     entity_id = msg["entity_id"]
 
     try:
-        disable_entity(hass, entity_id)
-        connection.send_result(msg["id"], {"success": True})
+        changed = disable_entity(hass, entity_id)
+        connection.send_result(msg["id"], {"success": True, "changed": changed})
     except ValueError as err:
         _LOGGER.error("Error disabling entity %s: %s", entity_id, err)
         connection.send_error(msg["id"], "disable_failed", str(err))
@@ -308,12 +326,18 @@ def _bulk_toggle(
     entity_ids: list[str],
     action: str,
 ) -> dict[str, list]:
-    """Enable or disable a list of entities, returning success/failed lists."""
+    """Enable or disable a list of entities, returning success/failed lists.
+
+    ``success`` is every entity now in the wanted state; ``changed`` is the
+    part of it that was not in that state before, which is what an undo step
+    may reverse.
+    """
     fn = enable_entity if action == "enable" else disable_entity
-    results: dict[str, list] = {"success": [], "failed": []}
+    results: dict[str, list] = {"success": [], "failed": [], "changed": []}
     for entity_id in entity_ids:
         try:
-            fn(hass, entity_id)
+            if fn(hass, entity_id):
+                results["changed"].append(entity_id)
             results["success"].append(entity_id)
         except Exception as err:
             _LOGGER.error("Error %sing entity %s: %s", action, entity_id, err)
