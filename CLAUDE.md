@@ -357,7 +357,12 @@ allowed. Everything else is WebSocket-only.
   once the command has succeeded, so a failed command leaves no undo step. Undo/redo is 50 steps, persisted to
   `localStorage`. `remove_entity` is deliberately undo-exempt.
 - All colour comes from `--em-*` CSS variables, never HA theme variables
-  directly, so the theme engine can override light/dark correctly.
+  directly, so the theme engine can override light/dark correctly. Text on a
+  surface filled with an accent uses `--em-on-primary`, `--em-on-success`,
+  `--em-on-danger` or `--em-on-warning`, never a literal white:
+  `_applyCustomTheme` sets each to black when the theme's accent is too light
+  to carry white (`_textColorOn`, under 2.5:1), which is what made High
+  Contrast's cyan banner unreadable.
 - **Header filter pills.** The Categories / Hardware / Areas / Labels counts in
   an integration or device header are buttons: clicking one filters that
   header's devices and entities. A header holds a *list* of filters — same kind

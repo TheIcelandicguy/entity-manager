@@ -1898,6 +1898,37 @@ describe('bulk enable/disable batching and undo', () => {
   });
 });
 
+describe('text colour on a filled theme surface', () => {
+  let el;
+  beforeEach(() => { el = makePanel(); });
+
+  it('keeps white on the usual accents', () => {
+    expect(el._textColorOn('#2196f3')).toBe('#fff');
+    expect(el._textColorOn('#4caf50')).toBe('#fff');
+    expect(el._textColorOn('#f44336')).toBe('#fff');
+  });
+
+  it('switches to black on accents too light to carry white', () => {
+    expect(el._textColorOn('#00e5ff')).toBe('#000'); // High Contrast primary
+    expect(el._textColorOn('#ffff00')).toBe('#000');
+    expect(el._textColorOn('#0f0')).toBe('#000');
+    expect(el._textColorOn('#03dac6')).toBe('#000'); // OLED Black success
+  });
+
+  it('leaves anything that is not a hex colour to the stylesheet', () => {
+    expect(el._textColorOn('var(--primary-color)')).toBeNull();
+    expect(el._textColorOn('rgb(0, 229, 255)')).toBeNull();
+    expect(el._textColorOn(undefined)).toBeNull();
+  });
+
+  it('a named theme sets the four variables, and a theme may choose its own', () => {
+    el._applyCustomTheme({ mode: 'dark', variables: { '--em-primary': '#00e5ff', '--em-danger': '#ff0000', '--em-on-danger': '#ffff00' } });
+    expect(el.style.getPropertyValue('--em-on-primary')).toBe('#000');
+    expect(el.style.getPropertyValue('--em-on-danger')).toBe('#ffff00');
+    expect(el.style.getPropertyValue('--em-on-success')).toBe('');
+  });
+});
+
 describe('spreadsheet-safe CSV cells', () => {
   it('prefixes values a spreadsheet would run as formulas', () => {
     const el = makePanel();
