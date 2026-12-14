@@ -1302,6 +1302,15 @@ class EntityManagerPanel extends HTMLElement {
       if (!theme.variables['--em-canvas'] && theme.variables['--em-bg-secondary']) {
         this.style.setProperty('--em-canvas', theme.variables['--em-bg-secondary']);
       }
+      // Text on a filled button or banner is white by default. A theme with a
+      // light accent (High Contrast's cyan, yellow and bright green) needs
+      // black there instead, unless it chose a colour itself.
+      for (const kind of ['primary', 'success', 'danger', 'warning']) {
+        const own = theme.variables[`--em-on-${kind}`];
+        const on = own || this._textColorOn(theme.variables[`--em-${kind}`]);
+        if (on) this.style.setProperty(`--em-on-${kind}`, on);
+        else this.style.removeProperty(`--em-on-${kind}`);
+      }
     }
     
     // Apply background image if set
@@ -1318,10 +1327,30 @@ class EntityManagerPanel extends HTMLElement {
     }
   }
   
+  /**
+   * The text colour for a surface filled with `color`: black when white would
+   * be clearly unreadable on it (contrast under 2.5:1), otherwise white, the
+   * panel's long-standing look. Null for anything that is not a hex colour,
+   * which leaves the stylesheet default in place.
+   */
+  _textColorOn(color) {
+    const hex = typeof color === 'string' ? color.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i) : null;
+    if (!hex) return null;
+    const digits = hex[1].length === 3 ? [...hex[1]].map(d => d + d).join('') : hex[1];
+    const [r, g, b] = [0, 2, 4].map(i => {
+      const v = parseInt(digits.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const whiteContrast = 1.05 / (luminance + 0.05);
+    return whiteContrast < 2.5 ? '#000' : '#fff';
+  }
+
   _clearCustomThemeOverrides() {
     // Remove any custom CSS variables set on this element
     const customVars = [
       ...EM_THEME_VARS,
+      '--em-on-primary', '--em-on-success', '--em-on-danger', '--em-on-warning',
       '--em-shadow', '--em-shadow-hover',
       '--em-bg-image', '--em-bg-overlay'
     ];

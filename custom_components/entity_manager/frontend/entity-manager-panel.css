@@ -48,6 +48,13 @@ entity-manager-panel *::after {
   --em-border-light: var(--divider-color, rgba(30, 41, 59, 0.09));
   --em-shadow: 0 2px 10px rgba(20, 30, 50, 0.08);
   --em-shadow-hover: 0 4px 16px rgba(20, 30, 50, 0.12);
+  /* Text on a filled primary / success / danger / warning surface. White
+     unless a theme's colour is too light to carry it; the panel sets these
+     when it applies a named theme (see _applyCustomTheme). */
+  --em-on-primary: #fff;
+  --em-on-success: #fff;
+  --em-on-danger: #fff;
+  --em-on-warning: #fff;
   --em-header-h: 58px; /* layout constant, not a theme token */
   /* Dialog spacing & sizing */
   --dialog-padding: 24px;
@@ -292,7 +299,7 @@ entity-manager-panel :focus-visible {
 
 .theme-dropdown-item.active {
   background: var(--em-primary);
-  color: white;
+  color: var(--em-on-primary);
 }
 
 .theme-dropdown-item svg {
@@ -460,7 +467,7 @@ entity-manager-panel :focus-visible {
 .theme-editor-mode label:has(input:checked) {
   border-color: var(--em-primary);
   background: var(--em-primary);
-  color: white;
+  color: var(--em-on-primary);
 }
 
 .theme-editor-mode input {
@@ -513,7 +520,7 @@ entity-manager-panel :focus-visible {
 .theme-editor-btn.save {
   background: var(--em-primary);
   border: 1.5px solid var(--em-primary);
-  color: white;
+  color: var(--em-on-primary);
 }
 
 .theme-editor-btn.save:hover {
@@ -614,7 +621,7 @@ entity-manager-panel.has-bg-image .app-header {
 .theme-editor-radio:has(input:checked) {
   border-color: var(--em-primary);
   background: var(--em-primary);
-  color: white;
+  color: var(--em-on-primary);
 }
 
 .theme-editor-radio input {
@@ -746,7 +753,7 @@ entity-manager-panel.has-bg-image .app-header {
 
 .filter-toggle[data-filter="enabled"].active {
   background: var(--em-success) !important;
-  color: #fff !important;
+  color: var(--em-on-success) !important;
 }
 
 .filter-toggle[data-filter="disabled"] {
@@ -755,7 +762,7 @@ entity-manager-panel.has-bg-image .app-header {
 
 .filter-toggle[data-filter="disabled"].active {
   background: var(--em-danger) !important;
-  color: #fff !important;
+  color: var(--em-on-danger) !important;
 }
 
 .filter-toggle[data-filter="updates"] {
@@ -764,12 +771,12 @@ entity-manager-panel.has-bg-image .app-header {
 
 .filter-toggle[data-filter="updates"].active {
   background: var(--em-warning) !important;
-  color: #fff !important;
+  color: var(--em-on-warning) !important;
 }
 
 .filter-toggle.active {
   background: var(--em-primary) !important;
-  color: white !important;
+  color: var(--em-on-primary) !important;
 }
 
 .filter-select {
@@ -1264,7 +1271,7 @@ entity-manager-panel[data-theme="dark"] .confirm-no:hover {
 
 .confirm-yes {
   background: var(--em-primary) !important;
-  color: #fff !important;
+  color: var(--em-on-primary) !important;
 }
 
 .confirm-yes:hover {
@@ -1367,7 +1374,7 @@ entity-manager-panel[data-theme="dark"] .hide-uptodate-label input[type="checkbo
 
 .btn-primary {
   background: var(--em-primary) !important;
-  color: white !important;
+  color: var(--em-on-primary) !important;
   border: 1.5px solid var(--em-primary-dark) !important;
 }
 
@@ -1393,7 +1400,7 @@ entity-manager-panel[data-theme="dark"] .hide-uptodate-label input[type="checkbo
 
 .btn-success {
   background: var(--em-success) !important;
-  color: white !important;
+  color: var(--em-on-success) !important;
   border: 1.5px solid var(--em-success) !important;
 }
 
@@ -1403,7 +1410,7 @@ entity-manager-panel[data-theme="dark"] .hide-uptodate-label input[type="checkbo
 
 .btn-danger {
   background: var(--em-danger);
-  color: white;
+  color: var(--em-on-danger);
   border: 1.5px solid var(--em-danger);
 }
 
@@ -1429,7 +1436,7 @@ entity-manager-panel[data-theme="dark"] .hide-uptodate-label input[type="checkbo
 .em-target-btn.active {
   background: var(--em-primary);
   border-color: var(--em-primary);
-  color: #fff;
+  color: var(--em-on-primary);
   font-weight: 600;
 }
 
@@ -1676,7 +1683,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 .integration-header:hover .integration-icon {
   background: var(--em-primary);
   border-color: var(--em-primary);
-  color: #fff;
+  color: var(--em-on-primary);
 }
 
 .integration-icon.expanded {
@@ -1700,7 +1707,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 .entity-list-group-title:hover .em-collapsible-icon {
   background: var(--em-primary);
   border-color: var(--em-primary);
-  color: #fff;
+  color: var(--em-on-primary);
 }
 
 .device-icon {
@@ -1721,7 +1728,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 .device-header:hover .device-icon {
   background: var(--em-primary);
   border-color: var(--em-primary);
-  color: #fff;
+  color: var(--em-on-primary);
 }
 
 .device-icon.expanded {
@@ -1776,7 +1783,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
 .em-mini-btn.em-mini-good:hover {
   background: var(--em-success);
-  color: #fff;
+  color: var(--em-on-success);
 }
 
 .em-mini-btn.em-mini-bad {
@@ -1786,7 +1793,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
 .em-mini-btn.em-mini-bad:hover {
   background: var(--em-danger);
-  color: #fff;
+  color: var(--em-on-danger);
 }
 
 .em-mini-btn { box-shadow: none; }
@@ -1795,7 +1802,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 .em-mini-btn.btn-primary {
   background: var(--em-primary) !important;
   border: 1.5px solid var(--em-primary) !important;
-  color: #fff !important;
+  color: var(--em-on-primary) !important;
 }
 .em-mini-btn.btn-primary:hover {
   box-shadow: none !important;
@@ -2045,7 +2052,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
 .integration-menu .integration-menu-item.btn-primary {
   background: var(--em-primary) !important;
-  color: #fff !important;
+  color: var(--em-on-primary) !important;
   border: none !important;
 }
 
@@ -2575,7 +2582,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
 .icon-btn.rename-entity:hover {
   background: var(--em-primary) !important;
-  color: white !important;
+  color: var(--em-on-primary) !important;
 }
 
 .icon-btn.enable-entity {
@@ -2585,7 +2592,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
 .icon-btn.enable-entity:hover {
   background: var(--em-success) !important;
-  color: white !important;
+  color: var(--em-on-success) !important;
 }
 
 .icon-btn.disable-entity {
@@ -2595,7 +2602,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
 .icon-btn.disable-entity:hover {
   background: var(--em-danger) !important;
-  color: white !important;
+  color: var(--em-on-danger) !important;
 }
 
 .icon-btn.assign-area-btn {
@@ -2605,7 +2612,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
 .icon-btn.assign-area-btn:hover:not(:disabled) {
   background: var(--em-success) !important;
-  color: white !important;
+  color: var(--em-on-success) !important;
 }
 
 .icon-btn.bulk-rename-btn {
@@ -2615,7 +2622,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
 .icon-btn.bulk-rename-btn:hover:not(:disabled) {
   background: var(--em-primary) !important;
-  color: white !important;
+  color: var(--em-on-primary) !important;
 }
 
 .icon-btn.bulk-labels-btn {
@@ -2625,7 +2632,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
 .icon-btn.bulk-labels-btn:hover:not(:disabled) {
   background: var(--em-warning) !important;
-  color: white !important;
+  color: var(--em-on-warning) !important;
 }
 
 .icon-btn.bulk-delete-btn {
@@ -2635,7 +2642,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
 .icon-btn.bulk-delete-btn:hover {
   background: var(--em-danger) !important;
-  color: white !important;
+  color: var(--em-on-danger) !important;
 }
 
 .icon-btn.entity-config-url {
@@ -2648,7 +2655,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 }
 .icon-btn.entity-config-url:hover {
   background: var(--em-primary);
-  color: white;
+  color: var(--em-on-primary);
 }
 .icon-btn.open-ha-btn {
   color: var(--em-text-secondary);
@@ -2689,7 +2696,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 .icon-btn.toggle-entity:hover {
   background: var(--em-success) !important;
   border-color: var(--em-success) !important;
-  color: white !important;
+  color: var(--em-on-success) !important;
 }
 
 .icon-btn.toggle-entity.toggle-on {
@@ -2700,7 +2707,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
 .icon-btn.toggle-entity.toggle-on:hover {
   background: var(--em-success) !important;
-  color: white !important;
+  color: var(--em-on-success) !important;
 }
 
 .icon-btn.press-entity {
@@ -2710,7 +2717,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
 .icon-btn.press-entity:hover {
   background: var(--em-primary) !important;
-  color: white !important;
+  color: var(--em-on-primary) !important;
 }
 
 .icon-btn:disabled {
@@ -2783,7 +2790,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
   display: block;
   white-space: nowrap;
   background: var(--em-success);
-  color: white;
+  color: var(--em-on-success);
   font-size: 14px;
   font-weight: 600;
   padding: 8px 18px;
@@ -2998,7 +3005,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
   padding: 8px 16px;
   border: 1.5px solid var(--em-success);
   background: var(--em-success);
-  color: white;
+  color: var(--em-on-success);
   border-radius: 8px;
   cursor: pointer;
   font-weight: 600;
@@ -4000,14 +4007,14 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 }
 .em-aa-apply-btn {
   background: var(--em-success) !important;
-  color: white !important;
+  color: var(--em-on-success) !important;
   border-color: var(--em-success) !important;
   flex-shrink: 0;
   white-space: nowrap;
 }
 .em-aa-apply-area-btn {
   background: var(--em-success) !important;
-  color: white !important;
+  color: var(--em-on-success) !important;
   border-color: var(--em-success) !important;
   flex-shrink: 0;
   white-space: nowrap;
@@ -4040,7 +4047,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
   gap: 10px;
   padding: 10px 14px;
   background: var(--em-primary);
-  color: #fff;
+  color: var(--em-on-primary);
   border-radius: 10px;
   font-weight: 600;
   font-size: 14px;
@@ -4058,9 +4065,10 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 .em-bulk-rename-banner .brv-banner-btn {
   padding: 4px 12px;
   font-size: 12px;
-  background: rgba(255,255,255,0.15);
-  border: 1.5px solid rgba(255,255,255,0.5);
-  color: #fff;
+  /* Tinted from the banner's own text colour, so they follow --em-on-primary */
+  background: color-mix(in srgb, currentColor 15%, transparent);
+  border: 1.5px solid color-mix(in srgb, currentColor 50%, transparent);
+  color: inherit;
   border-radius: 6px;
   cursor: pointer;
   display: inline-flex;
@@ -4071,8 +4079,8 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 }
 .em-bulk-rename-banner .brv-banner-btn-primary {
   padding: 4px 14px;
-  background: rgba(255,255,255,0.9);
-  border-color: rgba(255,255,255,0.9);
+  background: var(--em-on-primary);
+  border-color: var(--em-on-primary);
   color: var(--em-primary);
 }
 
@@ -4375,7 +4383,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
   gap: 7px;
   padding: 8px 14px;
   background: var(--em-primary);
-  color: #fff;
+  color: var(--em-on-primary);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.3px;
@@ -4676,7 +4684,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
 .em-context-item.em-context-danger:hover {
   background: var(--em-danger);
-  color: #fff;
+  color: var(--em-on-danger);
 }
 
 /* ===== SIDEBAR ===== */
@@ -4833,7 +4841,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
   padding: 1px 6px;
   border-radius: 10px;
   background: var(--em-primary);
-  color: white;
+  color: var(--em-on-primary);
   min-width: 18px;
   text-align: center;
   flex-shrink: 0;
@@ -4888,7 +4896,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
 .sidebar-item .count.em-sel-active {
   background: var(--em-primary) !important;
-  color: #fff !important;
+  color: var(--em-on-primary) !important;
   font-weight: 700;
 }
 
@@ -4919,7 +4927,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
 .em-view-selected-exit:hover {
   background: var(--em-primary);
-  color: #fff;
+  color: var(--em-on-primary);
 }
 
 #em-selection-group {
@@ -5022,7 +5030,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 }
 .act-type-btn.active {
   background: var(--em-primary);
-  color: #fff;
+  color: var(--em-on-primary);
   border-color: var(--em-primary);
 }
 .act-type-btn:not(.active):hover {
@@ -5276,7 +5284,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 .batch-entity-item .new-state {
   padding: 4px 8px;
   background: var(--em-primary);
-  color: white;
+  color: var(--em-on-primary);
   border-radius: 4px;
   font-size: 11px;
 }
@@ -5383,7 +5391,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 .smart-group-count {
   padding: 4px 10px;
   background: var(--em-primary);
-  color: white;
+  color: var(--em-on-primary);
   border-radius: 12px;
   font-size: 12px;
   font-weight: 500;
@@ -5423,7 +5431,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
   border: 1.5px solid var(--em-primary);
   border-radius: 6px;
   background: var(--em-primary);
-  color: white;
+  color: var(--em-on-primary);
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
@@ -5594,7 +5602,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 }
 .device-suggestion-row .device-suggestion-apply {
   background: var(--em-success);
-  color: #fff;
+  color: var(--em-on-success);
   border: 1.5px solid var(--em-success);
 }
 .device-suggestion-row .device-suggestion-apply:hover {
@@ -5744,7 +5752,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 .em-afd-section-toggle:hover .em-afd-section-arrow {
   background: var(--em-primary);
   border-color: var(--em-primary);
-  color: #fff;
+  color: var(--em-on-primary);
 }
 
 .em-afd-section-arrow {
@@ -5814,7 +5822,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
 .em-afd-apply-btn:not(:disabled) {
   background: var(--em-primary);
-  color: #fff;
+  color: var(--em-on-primary);
   border-color: var(--em-primary);
 }
 .em-afd-apply-btn:not(:disabled):hover {
@@ -5907,7 +5915,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
   color: var(--em-text-secondary); font-weight: 700;
 }
 .em-assign-area-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
-.em-asn-apply-area:not(:disabled) { background: var(--em-success); border-color: var(--em-success); color: #fff; }
+.em-asn-apply-area:not(:disabled) { background: var(--em-success); border-color: var(--em-success); color: var(--em-on-success); }
 .em-asn-apply-area:disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* Current label chips (removable) */
@@ -6081,7 +6089,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 }
 .device-enable-all:hover {
   background: var(--em-success);
-  color: white;
+  color: var(--em-on-success);
 }
 .device-disable-all {
   color: var(--em-danger);
@@ -6089,7 +6097,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 }
 .device-disable-all:hover {
   background: var(--em-danger);
-  color: white;
+  color: var(--em-on-danger);
 }
 
 .em-dialog-btn-secondary {
@@ -6097,9 +6105,9 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
   color: var(--em-text-primary);
   border: 1.5px solid var(--em-border);
 }
-.em-dialog-btn-primary { background: var(--em-primary); color: #fff; border: none; }
-.em-dialog-btn-danger  { background: var(--em-danger);  color: #fff; border: none; }
-.em-dialog-btn-warning { background: var(--em-warning); color: #fff; border: none; }
+.em-dialog-btn-primary { background: var(--em-primary); color: var(--em-on-primary); border: none; }
+.em-dialog-btn-danger  { background: var(--em-danger);  color: var(--em-on-danger); border: none; }
+.em-dialog-btn-warning { background: var(--em-warning); color: var(--em-on-warning); border: none; }
 .em-dialog-btn-outline-primary {
   background: var(--em-bg-primary);
   color: var(--em-primary);
@@ -6107,7 +6115,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 }
 .em-dialog-btn-outline-primary:hover {
   background: var(--em-primary);
-  color: #fff;
+  color: var(--em-on-primary);
 }
 
 .em-health-banner-settings,
@@ -6213,7 +6221,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
   gap: 6px;
   padding: 4px 10px;
   background: var(--em-primary);
-  color: white;
+  color: var(--em-on-primary);
   border-radius: 16px;
   font-size: 12px;
   font-weight: 500;
@@ -6266,7 +6274,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 .undo-indicator .undo-action {
   padding: 6px 14px;
   background: var(--em-primary);
-  color: white;
+  color: var(--em-on-primary);
   border: none;
   border-radius: 6px;
   font-size: 13px;
@@ -6294,7 +6302,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
   transform: translateX(-50%);
   padding: 14px 24px;
   background: var(--em-success);
-  color: white;
+  color: var(--em-on-success);
   border-radius: 8px;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
   z-index: 10000;
@@ -6489,7 +6497,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 .em-mini-card-link:hover {
   background: var(--em-primary);
   border-color: var(--em-primary);
-  color: #fff;
+  color: var(--em-on-primary);
 }
 
 /* Mini entity card action row (used in stat dialogs) */
@@ -6541,7 +6549,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 }
 .em-hint-help:hover {
   background: var(--em-primary);
-  color: #fff;
+  color: var(--em-on-primary);
 }
 
 /* Click-to-details affordance — only cards representing a real entity */
@@ -7336,7 +7344,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
   top: 0;
   right: 0;
   background: var(--em-danger);
-  color: #fff;
+  color: var(--em-on-danger);
   border-radius: 10px;
   font-size: 10px;
   font-weight: 700;
@@ -7787,7 +7795,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 .em-voice-tab.active {
   background: var(--em-primary);
   border-color: var(--em-primary);
-  color: #fff;
+  color: var(--em-on-primary);
 }
 .em-voice-body {
   display: flex;
@@ -7922,7 +7930,7 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 .em-voice-filter.active {
   background: var(--em-primary);
   border-color: var(--em-primary);
-  color: #fff;
+  color: var(--em-on-primary);
 }
 .em-voice-bulkbar {
   display: flex;
