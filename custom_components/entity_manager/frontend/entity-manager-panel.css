@@ -6557,6 +6557,41 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 /* Broken References rows are notClickable (the entity doesn't exist, so the
    normal Entity Details dialog can't load it) but open their own details
    dialog on click — same affordance, a warning accent instead of primary. */
+.em-brokenref-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  margin: 0 0 8px;
+  border: 1px solid var(--em-border);
+  border-radius: 8px;
+  background: var(--em-bg-secondary);
+}
+.em-brokenref-bulk label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.em-brokenref-bulk input[type="checkbox"],
+.em-brokenref-cb {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  cursor: pointer;
+  accent-color: var(--em-primary);
+}
+.em-brokenref-bulk button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.em-brokenref-bulk-count {
+  font-size: 11px;
+  color: var(--em-text-secondary);
+}
 .em-mini-card.em-brokenref-row {
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease;

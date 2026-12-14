@@ -4442,6 +4442,7 @@ class EntityManagerPanel extends HTMLElement {
                 <li><strong>Update…</strong> repoints <em>every</em> reference to that ID at a replacement you pick (the likeliest match is suggested), like a rename</li>
                 <li>When the rename log knows the ID was renamed, the row says what it is called now and offers <strong>Use …</strong> to repoint every reference there in one click</li>
                 <li><strong>Recent Renames</strong> (the next section) is that log: every entity rename Home Assistant has seen since Entity Manager started keeping it, from any source and any browser, newest first. <strong>Rename back</strong> restores the old ID and repoints references to it. It is offered only while the new ID exists and the old one is free</li>
+                <li>To clear many at once — everything a removed device left behind, say — type part of its name in the search box, tick <strong>Select all</strong> and press <strong>Remove Selected</strong>. Select all covers only the rows the search shows. Each reference is still removed only where that is unambiguous; anything left is listed with the reason</li>
                 <li>Click a row to see every place that ID is broken</li>
                 <li>Not reported: IDs that appear only in a YAML comment, service-call targets, trigger platforms and glob filters like <code>sensor.shelly*cloud</code>. A domain with no surviving entities at all can't be detected</li>
               </ul>
@@ -15786,9 +15787,18 @@ class EntityManagerPanel extends HTMLElement {
       + '<strong>Open…</strong> takes you straight to where it sits (not shown for YAML — Home Assistant has no '
       + 'built-in file viewer). <strong>Remove</strong> deletes the reference where that’s structurally unambiguous '
       + '(a list entry, a single-entity card) and refuses — explaining why — anywhere it isn’t. '
-      + '<strong>Update…</strong> repoints every reference to the ID everywhere at once, same as a rename.',
+      + '<strong>Update…</strong> repoints every reference to the ID everywhere at once, same as a rename. '
+      + 'Tick rows (or <strong>Select all</strong>, which covers what the search box shows) and use '
+      + '<strong>Remove Selected</strong> to clear many at once.',
       'help-broken-refs',
-    ) + [...bySource.entries()].map(([src, items]) => this._collGroup(
+    ) + `
+      <div class="em-brokenref-bulk">
+        <label title="Select every reference the search box has not hidden">
+          <input type="checkbox" class="em-brokenref-select-all"> Select all
+        </label>
+        <button class="em-dialog-btn em-dialog-btn-danger em-brokenref-remove-selected" disabled>Remove Selected (0)</button>
+        <span class="em-brokenref-bulk-count"></span>
+      </div>` + [...bySource.entries()].map(([src, items]) => this._collGroup(
       `${sourceLabels[src] || src} (${items.reduce((n, i) => n + i.entities.length, 0)})`,
       items.map(item => this._collGroup(
         `${this._escapeHtml(item.label)} (${item.entities.length})`,
@@ -15802,6 +15812,9 @@ class EntityManagerPanel extends HTMLElement {
             : `Domain: ${this._escapeHtml(e.entity_id.split('.')[0])} — no removal record left (older than 30 days, or never registered under this ID)`),
           extraClass: 'em-brokenref-row',
           notClickable: true,
+          checkboxHtml: `<input type="checkbox" class="em-brokenref-cb" title="Select this reference"
+            data-source="${this._escapeAttr(item.source)}" data-target="${this._escapeAttr(item.target || '')}"
+            data-label="${this._escapeAttr(item.label)}" data-entity-id="${this._escapeAttr(e.entity_id)}">`,
           actionsHtml: actionsHtml(item.source, item.target, item.label, e.entity_id, e.now_called),
         })).join(''),
       )).join(''),
@@ -15809,6 +15822,63 @@ class EntityManagerPanel extends HTMLElement {
 
     container.innerHTML = html;
     this._reAttachCollapsibles(container);
+
+    // Tick boxes, Select all and Remove Selected. Only rows the search box has not hidden
+    // count, so searching for a removed device and pressing Select all picks exactly its
+    // leftovers and nothing the user cannot see.
+    const bulkBtn = container.querySelector('.em-brokenref-remove-selected');
+    const allCb = container.querySelector('.em-brokenref-select-all');
+    const countEl = container.querySelector('.em-brokenref-bulk-count');
+    const pickBoxes = (checkedOnly = false) => [...container.querySelectorAll('.em-brokenref-cb')]
+      .filter(cb => (!checkedOnly || cb.checked) && cb.closest('.em-brokenref-row')?.style.display !== 'none');
+    const updateBulkBar = () => {
+      const total = pickBoxes().length;
+      const checked = pickBoxes(true).length;
+      bulkBtn.textContent = `Remove Selected (${checked})`;
+      bulkBtn.disabled = checked === 0;
+      allCb.checked = total > 0 && checked === total;
+      allCb.indeterminate = checked > 0 && checked < total;
+      countEl.textContent = `${total} shown`;
+    };
+    container.querySelectorAll('.em-brokenref-cb').forEach(cb => cb.addEventListener('change', updateBulkBar));
+    allCb.addEventListener('change', () => {
+      const on = allCb.checked;
+      pickBoxes().forEach(cb => { cb.checked = on; });
+      updateBulkBar();
+    });
+    bulkBtn.addEventListener('click', async () => {
+      const items = pickBoxes(true).map(cb => ({
+        source: cb.dataset.source, target: cb.dataset.target, label: cb.dataset.label, entityId: cb.dataset.entityId,
+      }));
+      if (!items.length) return;
+      const s = items.length === 1 ? '' : 's';
+      if (!(await this._confirmAsync('Remove references', `Remove ${items.length} reference${s}? Each one is removed only where that is unambiguous, and a backup is saved first.`))) return;
+      bulkBtn.disabled = true;
+      allCb.disabled = true;
+      const res = await this._removeBrokenReferences(items, (done, total) => {
+        bulkBtn.textContent = `Removing ${done}/${total}…`;
+      });
+      await this._showBrokenReferencesSection(container);
+      const left = res.refused.length + res.failed.length;
+      if (!left) {
+        this._showToast(`Removed ${res.removed.length} reference${res.removed.length === 1 ? '' : 's'}`, 'success');
+      } else {
+        this._showBrokenRefBulkResult(res);
+      }
+    });
+
+    // The search box belongs to the surrounding view. A re-render (after a removal) would
+    // otherwise show every row again while the box still holds its text, so apply it again,
+    // and keep the bar's counts in step with what it hides.
+    const searchInput = container.closest('.em-inline-view, .confirm-dialog-box')
+      ?.querySelector('.em-inline-search, #em-stat-search');
+    container._emBrokenRefUpdateBar = updateBulkBar;
+    if (searchInput && !container._emBrokenRefSearchBound) {
+      container._emBrokenRefSearchBound = true;
+      searchInput.addEventListener('input', () => setTimeout(() => container._emBrokenRefUpdateBar?.(), 0));
+    }
+    if (searchInput?.value) searchInput.dispatchEvent(new Event('input'));
+    updateBulkBar();
 
     container.querySelectorAll('.em-brokenref-open').forEach(btn => {
       btn.addEventListener('click', () => this._navigateTo(
@@ -15878,10 +15948,57 @@ class EntityManagerPanel extends HTMLElement {
 
     container.querySelectorAll('.em-brokenref-row').forEach(row => {
       row.addEventListener('click', (e) => {
-        if (e.target.closest('button, a, .em-mini-card-actions, .em-mini-card-link')) return;
+        if (e.target.closest('button, a, input, label, .em-mini-card-actions, .em-mini-card-link')) return;
         this._showBrokenReferenceDetailsDialog(row.dataset.entityId, sources, sourceLabels);
       });
     });
+  }
+
+  /** Remove several broken references, one call each and in order: the backend rewrites
+   *  config one handler at a time, and each call reports on its own whether it removed
+   *  the reference or refused. Returns the three outcomes so the caller can say exactly
+   *  what is left. */
+  async _removeBrokenReferences(items, onProgress = null) {
+    const out = { removed: [], refused: [], failed: [] };
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      onProgress?.(i + 1, items.length);
+      try {
+        const res = await this._hass.callWS({
+          type: 'entity_manager/remove_broken_reference',
+          source: item.source, target: item.target || '', entity_id: item.entityId,
+        });
+        if (res?.removed) out.removed.push(item);
+        else out.refused.push({ ...item, message: res?.message || "Couldn't remove that reference" });
+      } catch (err) {
+        out.failed.push({ ...item, message: err?.message || String(err) });
+      }
+    }
+    return out;
+  }
+
+  /** What a bulk removal left behind, with the reason for each. */
+  _showBrokenRefBulkResult(res) {
+    const left = [...res.refused, ...res.failed];
+    const rowsHtml = left.map(r => `
+      <div style="padding:10px 14px;border-top:1px solid var(--em-border)">
+        <div style="font-weight:600;font-size:13px;word-break:break-all">${this._escapeHtml(r.entityId)}</div>
+        <div style="font-size:12px;opacity:0.7;margin-top:1px">${this._escapeHtml(r.label || r.source)}</div>
+        <div style="font-size:12px;opacity:0.85;margin-top:4px">${this._escapeHtml(r.message)}</div>
+      </div>`).join('');
+    const { overlay, closeDialog } = this.createDialog({
+      title: `Removed ${res.removed.length}, ${left.length} left`,
+      color: 'var(--em-warning)',
+      contentHtml: `
+        <div>
+          <p style="margin:0 0 4px;padding:0 4px;font-size:12px;opacity:0.65">
+            These were not removed. Edit them by hand, or use <strong>Update…</strong> to point them at another entity.
+          </p>
+          <div style="border:1px solid var(--em-border);border-radius:8px;overflow:hidden;margin-top:6px">${rowsHtml}</div>
+        </div>`,
+      actionsHtml: `<button class="btn btn-secondary" id="em-brb-close">Close</button>`,
+    });
+    overlay.querySelector('#em-brb-close').addEventListener('click', closeDialog);
   }
 
   /** Recent entity renames from the server-side rename log. Records renames from
