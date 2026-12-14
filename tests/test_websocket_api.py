@@ -166,6 +166,40 @@ async def test_bulk_toggle_disable_all_success(hass: HomeAssistant) -> None:
     assert result["failed"] == []
 
 
+async def test_bulk_toggle_reports_only_what_it_changed(hass: HomeAssistant) -> None:
+    """An entity already in the wanted state succeeds but is not 'changed'."""
+    entity_reg = er.async_get(hass)
+    _register(entity_reg, "sensor.bulk_on")
+    _register(entity_reg, "sensor.bulk_off", disabled=True)
+    ids = ["sensor.bulk_on", "sensor.bulk_off"]
+
+    enabled = _bulk_toggle(hass, ids, "enable")
+    assert enabled["success"] == ids
+    assert enabled["changed"] == ["sensor.bulk_off"]
+
+    again = _bulk_toggle(hass, ids, "enable")
+    assert again["success"] == ids
+    assert again["changed"] == []
+
+    disabled = _bulk_toggle(hass, ids, "disable")
+    assert disabled["changed"] == ids
+
+
+async def test_disable_keeps_who_disabled_an_entity(hass: HomeAssistant) -> None:
+    """Disabling an entity its device disabled must not relabel it as the user's."""
+    entity_reg = er.async_get(hass)
+    _register(entity_reg, "sensor.by_device")
+    entity_reg.async_update_entity(
+        "sensor.by_device", disabled_by=er.RegistryEntryDisabler.DEVICE
+    )
+
+    assert disable_entity(hass, "sensor.by_device") is False
+
+    entry = entity_reg.async_get("sensor.by_device")
+    assert entry is not None
+    assert entry.disabled_by == er.RegistryEntryDisabler.DEVICE
+
+
 # ---------------------------------------------------------------------------
 # handle_enable_entity  (WebSocket handler)
 # ---------------------------------------------------------------------------
@@ -184,7 +218,7 @@ async def test_ws_enable_success(hass: HomeAssistant) -> None:
     handle_enable_entity(hass, conn, msg)
     await hass.async_block_till_done(wait_background_tasks=True)
 
-    conn.send_result.assert_called_once_with(1, {"success": True})
+    conn.send_result.assert_called_once_with(1, {"success": True, "changed": True})
     conn.send_error.assert_not_called()
 
 
@@ -223,7 +257,7 @@ async def test_ws_disable_success(hass: HomeAssistant) -> None:
     handle_disable_entity(hass, conn, msg)
     await hass.async_block_till_done(wait_background_tasks=True)
 
-    conn.send_result.assert_called_once_with(3, {"success": True})
+    conn.send_result.assert_called_once_with(3, {"success": True, "changed": True})
     conn.send_error.assert_not_called()
 
 
