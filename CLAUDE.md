@@ -151,7 +151,11 @@ allowed. Everything else is WebSocket-only.
   broken) and the rewriter (would corrupt the glob, if an entity literally
   named `binary_sensor.shelly` were ever renamed) shared the same tokenizer
   for. A real entity ID can never be followed by a wildcard character, so the
-  exclusion only rejects false matches, never hides a real one. Besides YAML
+  exclusion only rejects false matches, never hides a real one. File names
+  are left alone too: a token followed by a file extension
+  (`/local/light.kitchen.png`) is neither rewritten nor reported, and the
+  scanner (`_Rewriter.references`) also skips a token whose own second half is
+  an extension (`!include sensor.yaml`, `/local/camera.jpg`). Besides YAML
   it rewrites **storage-mode dashboards**
   (`async_load` / `async_save`), **config entry data/options**
   (`async_update_entry` — UI helpers keep their source entity there),
@@ -223,7 +227,11 @@ allowed. Everything else is WebSocket-only.
   substituting — a whole single-entity dict dropped from a list in one unit
   (a dashboard card, an Energy flow entry) when checking the dict's own
   *direct* field values only, so a card whose `entities` sub-list merely
-  *contains* the ID is pruned, not dropped wholesale. YAML gets its own
+  *contains* the ID is pruned, not dropped wholesale. When the ID sits only
+  in a field the entry works without (`_OPTIONAL_ENTITY_FIELDS`: an Energy
+  source's cost or price entity, a device's `included_in_stat`), that field is
+  cleared and the entry stays. A pipeline's dangling `conversation_engine`
+  is set to HA's built-in agent rather than cleared, since a pipeline needs one. YAML gets its own
   text-based `_remove_yaml_list_entry` instead of `_prune_entity`, since
   blind substitution on arbitrary YAML risks corrupting it: it only deletes
   a standalone `- id` block-list line or one element of an inline

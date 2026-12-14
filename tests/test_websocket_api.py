@@ -2475,6 +2475,84 @@ async def test_ws_remove_broken_reference_dashboard_refuses_unlisted(
     dashboard.async_save.assert_not_called()
 
 
+async def test_ws_remove_broken_reference_finds_the_default_dashboard(
+    hass: HomeAssistant, tmp_path: Path
+) -> None:
+    """Home Assistant keys the default dashboard as None, not as ''."""
+    hass.config.config_dir = str(tmp_path)
+    dashboard = MagicMock()
+    dashboard.mode = "storage"
+    dashboard.async_load = AsyncMock(
+        return_value={"views": [{"cards": [{"entity": "light.ghost"}]}]}
+    )
+    dashboard.async_save = AsyncMock()
+    hass.data["lovelace"] = {"dashboards": {None: dashboard}}
+
+    conn = _mock_conn()
+    handle_remove_broken_reference(
+        hass,
+        conn,
+        {
+            "id": 76,
+            "type": "entity_manager/remove_broken_reference",
+            "source": "dashboard",
+            "target": "",
+            "entity_id": "light.ghost",
+        },
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    conn.send_error.assert_not_called()
+    assert conn.send_result.call_args[0][1]["removed"] is True
+    assert dashboard.async_save.call_args[0][0] == {"views": [{"cards": []}]}
+
+
+def test_prune_entity_clears_a_dangling_cost_entity_and_keeps_the_source() -> None:
+    """A grid source whose cost entity is gone still measures energy."""
+    source = {
+        "stat_energy_from": "sensor.grid",
+        "stat_cost": "sensor.ghost",
+        "entity_energy_price": None,
+        "number_energy_price": 21.5,
+    }
+    new_obj, count = _prune_entity({"flow_from": [source]}, "sensor.ghost")
+    assert count == 1
+    assert new_obj == {"flow_from": [{**source, "stat_cost": None}]}
+
+
+def test_prune_entity_still_drops_an_entry_whose_main_entity_is_gone() -> None:
+    obj = {
+        "flow_from": [
+            {"stat_energy_from": "sensor.ghost", "stat_cost": "sensor.ghost"},
+            {"stat_energy_from": "sensor.grid", "stat_cost": None},
+        ]
+    }
+    new_obj, count = _prune_entity(obj, "sensor.ghost")
+    assert count == 1
+    assert new_obj == {
+        "flow_from": [{"stat_energy_from": "sensor.grid", "stat_cost": None}]
+    }
+
+
+def test_scan_does_not_read_file_names_as_entities() -> None:
+    text = (
+        "sensor: !include sensor.yaml\n"
+        "image: /local/camera.jpg\n"
+        "picture: /local/light.kitchen.png\n"
+        "entity: light.kitchen\n"
+    )
+    assert _Rewriter.references(text) == ["light.kitchen"]
+
+
+def test_rename_leaves_a_file_named_after_the_entity() -> None:
+    rewriter = _Rewriter({"light.kitchen": "light.eldhus"})
+    text = "entity: light.kitchen\nimage: /local/light.kitchen.png\n"
+    new_text, count = rewriter.sub(text)
+    assert count == 1
+    assert new_text == "entity: light.eldhus\nimage: /local/light.kitchen.png\n"
+    assert rewriter.count(text) == 1
+
+
 async def test_ws_remove_broken_reference_config_entry_success(
     hass: HomeAssistant, tmp_path: Path
 ) -> None:
@@ -2609,7 +2687,10 @@ async def test_ws_remove_broken_reference_assist_pipeline_success(
             },
         )
         await hass.async_block_till_done(wait_background_tasks=True)
-        mock_update.assert_called_once_with(hass, pipeline, conversation_engine=None)
+        # A pipeline needs an agent: the missing one is replaced, not cleared
+        mock_update.assert_called_once_with(
+            hass, pipeline, conversation_engine="conversation.home_assistant"
+        )
 
     result = conn.send_result.call_args[0][1]
     assert result["removed"] is True
