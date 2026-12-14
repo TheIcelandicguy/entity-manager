@@ -2,6 +2,7 @@
 
 import asyncio
 import inspect
+import sqlite3
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +21,7 @@ from custom_components.entity_manager.voice_assistant import async_setup_intents
 from custom_components.entity_manager.websocket_api import (
     _blank_yaml_comments,
     _bulk_toggle,
+    _last_activity,
     _match_sentence,
     _prune_entity,
     _read_yaml_text,
@@ -2229,6 +2231,59 @@ async def test_ws_get_last_activity_without_a_recorder_returns_empty(
     conn.send_result.assert_called_once()
     assert conn.send_result.call_args[0][1] == {}
     conn.send_error.assert_not_called()
+
+
+def _recorder_like_db() -> sqlite3.Connection:
+    """The two recorder tables the query reads, filled the way the recorder does.
+
+    A real state change is stored with ``last_changed_ts`` NULL (it equals
+    ``last_updated_ts``); an attribute-only update carries the older change time.
+    """
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE states_meta (metadata_id INTEGER, entity_id TEXT)")
+    db.execute(
+        "CREATE TABLE states (metadata_id INTEGER, state TEXT,"
+        " last_changed_ts REAL, last_updated_ts REAL)"
+    )
+    db.executemany(
+        "INSERT INTO states_meta VALUES (?, ?)",
+        [(1, "light.gangur"), (2, "sensor.hiti"), (3, "switch.dautt")],
+    )
+    db.executemany(
+        "INSERT INTO states VALUES (?, ?, ?, ?)",
+        [
+            # Only ever real changes: last_changed_ts is always NULL
+            (1, "on", None, 100.0),
+            (1, "off", None, 200.0),
+            # Changed at 300, then an attribute-only update at 350
+            (2, "21.5", None, 300.0),
+            (2, "21.5", 300.0, 350.0),
+            # Went unavailable last; that is not activity
+            (2, "unavailable", None, 400.0),
+            (3, "unavailable", None, 500.0),
+        ],
+    )
+    return db
+
+
+def test_last_activity_counts_real_state_changes() -> None:
+    db = _recorder_like_db()
+
+    result = _last_activity(db, str, ["light.gangur", "sensor.hiti", "switch.dautt"])
+
+    assert result == {"light.gangur": 200_000.0, "sensor.hiti": 300_000.0}
+
+
+def test_last_activity_without_ids_returns_every_entity() -> None:
+    assert _last_activity(_recorder_like_db(), str, None) == {
+        "light.gangur": 200_000.0,
+        "sensor.hiti": 300_000.0,
+    }
+
+
+def test_last_activity_asks_in_batches() -> None:
+    ids = [f"sensor.none_{i}" for i in range(1200)] + ["light.gangur"]
+    assert _last_activity(_recorder_like_db(), str, ids) == {"light.gangur": 200_000.0}
 
 
 async def test_ws_list_hacs_items_with_no_hacs_installed(

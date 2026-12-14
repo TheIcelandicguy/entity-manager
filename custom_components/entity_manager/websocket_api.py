@@ -2594,6 +2594,49 @@ async def handle_register_template(
     connection.send_result(msg["id"], result)
 
 
+def _last_activity(
+    session: Any, sa_text: Callable[[str], Any], entity_ids: list[str] | None
+) -> dict[str, float]:
+    """Newest change to a real state per entity, in Unix milliseconds.
+
+    ``unavailable`` and ``unknown`` rows are ignored, so this is when the
+    entity last reported something. With no ``entity_ids`` every recorded
+    entity is returned.
+    """
+    result: dict[str, float] = {}
+    # COALESCE, because the recorder leaves last_changed_ts NULL whenever it
+    # equals last_updated_ts, which is every real state change; only an
+    # attribute-only update fills it in. Reading last_changed_ts alone misses
+    # an entity's newest changes, and misses the entity altogether when its
+    # attributes never update on their own.
+    select = (
+        "SELECT sm.entity_id,"
+        " MAX(COALESCE(s.last_changed_ts, s.last_updated_ts))"
+        " FROM states s"
+        " JOIN states_meta sm ON sm.metadata_id = s.metadata_id"
+        " WHERE s.state NOT IN ('unavailable', 'unknown')"
+    )
+    group = " GROUP BY sm.entity_id"
+    chunk_size = 500
+    batches: list[list[str] | None] = (
+        [entity_ids[i : i + chunk_size] for i in range(0, len(entity_ids), chunk_size)]
+        if entity_ids
+        else [None]
+    )
+    for batch in batches:
+        params: dict[str, str] = {}
+        query = select
+        if batch is not None:
+            params = {f"e{j}": eid for j, eid in enumerate(batch)}
+            # Only :eN placeholders are joined in, never the IDs themselves
+            placeholders = ", ".join(f":e{j}" for j in range(len(batch)))
+            query += " AND sm.entity_id IN (" + placeholders + ")"  # nosec B608
+        for row in session.execute(sa_text(query + group), params).fetchall():
+            if row[1] is not None:
+                result[row[0]] = float(row[1]) * 1000  # s → ms
+    return result
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "entity_manager/get_last_activity",
@@ -2609,7 +2652,9 @@ async def handle_get_last_activity(
 ) -> None:
     """Return last non-unavailable/unknown state timestamp per entity from the recorder DB.
 
-    Returns a dict mapping entity_id → timestamp_ms (Unix milliseconds).
+    Returns a dict mapping entity_id → timestamp_ms (Unix milliseconds). A
+    failed query is an error, not an empty answer: the panel keeps the result
+    for an hour, and an empty one would read as "nothing has ever reported".
     """
     entity_ids: list[str] | None = msg.get("entity_ids") or None
 
@@ -2627,46 +2672,8 @@ async def handle_get_last_activity(
         return
 
     def _run_query() -> dict[str, float]:
-        result: dict[str, float] = {}
-        CHUNK = 500
-        try:
-            with recorder.get_session() as session:
-                if entity_ids:
-                    for i in range(0, len(entity_ids), CHUNK):
-                        chunk = entity_ids[i : i + CHUNK]
-                        params = {f"e{j}": eid for j, eid in enumerate(chunk)}
-                        in_clause = ", ".join(f":e{j}" for j in range(len(chunk)))
-                        # in_clause contains only :eN parameter placeholders — not user input
-                        _q = (
-                            "SELECT sm.entity_id, MAX(s.last_changed_ts)"  # nosec B608
-                            " FROM states s"
-                            " JOIN states_meta sm ON sm.metadata_id = s.metadata_id"
-                            " WHERE sm.entity_id IN (" + in_clause + ")"
-                            " AND s.state NOT IN ('unavailable', 'unknown')"
-                            " GROUP BY sm.entity_id"
-                        )
-                        rows = session.execute(sa_text(_q), params).fetchall()
-                        for row in rows:
-                            if row[1] is not None:
-                                result[row[0]] = float(row[1]) * 1000  # s → ms
-                else:
-                    rows = session.execute(
-                        sa_text(
-                            """
-                            SELECT sm.entity_id, MAX(s.last_changed_ts)
-                            FROM states s
-                            JOIN states_meta sm ON sm.metadata_id = s.metadata_id
-                            WHERE s.state NOT IN ('unavailable', 'unknown')
-                            GROUP BY sm.entity_id
-                            """
-                        )
-                    ).fetchall()
-                    for row in rows:
-                        if row[1] is not None:
-                            result[row[0]] = float(row[1]) * 1000
-        except Exception as exc:  # noqa: BLE001
-            _LOGGER.warning("Last activity recorder query failed: %s", exc)
-        return result
+        with recorder.get_session() as session:
+            return _last_activity(session, sa_text, entity_ids)
 
     try:
         # Recorder DB work must run on the recorder's own executor, not the
