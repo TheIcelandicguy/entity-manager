@@ -720,13 +720,37 @@ class EntityManagerPanel extends HTMLElement {
         const text = row.textContent.toLowerCase();
         row.style.display = (!term || text.includes(term)) ? '' : 'none';
       });
-      // Hide collapsible group if all its rows (of either kind) are hidden
+      // While searching, open every group that holds a match and hide the ones that do not.
+      // Each element's own inline display is remembered first and put back when the box is
+      // cleared: group headers are laid out with an inline display:flex, and writing '' over
+      // it stacked the arrow above the title, while writing '' over a collapsed body left
+      // every group open with its arrow still pointing shut.
+      const rowSelector = `.em-mini-card, ${sugSelector}`;
+      const anyVisible = el => [...el.querySelectorAll(rowSelector)].some(c => c.style.display !== 'none');
       root.querySelectorAll('.em-group-body').forEach(body => {
-        const hasVisible = [...body.querySelectorAll(`.em-mini-card, ${sugSelector}`)]
-          .some(c => c.style.display !== 'none');
         const hdr = body.previousElementSibling;
-        body.style.display = hasVisible || !term ? '' : 'none';
-        if (hdr) hdr.style.display = hasVisible || !term ? '' : 'none';
+        const arrow = hdr?.querySelector('.em-collapse-arrow, .em-collapsible-icon');
+        const parts = hdr ? [body, hdr] : [body];
+        if (!term) {
+          parts.forEach(el => {
+            if (el.dataset.emPreSearch === undefined) return;
+            el.style.display = el.dataset.emPreSearch;
+            delete el.dataset.emPreSearch;
+          });
+          if (arrow) arrow.style.transform = body.style.display === 'none' ? 'rotate(-90deg)' : '';
+          return;
+        }
+        parts.forEach(el => {
+          if (el.dataset.emPreSearch === undefined) el.dataset.emPreSearch = el.style.display;
+        });
+        const hasVisible = anyVisible(body);
+        body.style.display = hasVisible ? '' : 'none';
+        if (hdr) hdr.style.display = hasVisible ? hdr.dataset.emPreSearch : 'none';
+        if (arrow && hasVisible) arrow.style.transform = '';
+      });
+      // A section with no match would otherwise keep its margin and leave a gap.
+      root.querySelectorAll('.em-inline-section').forEach(section => {
+        section.style.display = term && !anyVisible(section) ? 'none' : '';
       });
     });
   }
