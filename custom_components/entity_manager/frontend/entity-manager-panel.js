@@ -7379,6 +7379,49 @@ class EntityManagerPanel extends HTMLElement {
     }
   }
 
+  /**
+   * The one-button control Entity Details offers for a domain in a given state:
+   * `{ service, label, done, next }`, or null when there is nothing sensible to
+   * offer. Each domain has its own verbs; `cover.turn_on` and `lock.turn_on` do
+   * not exist. `next` is the state to show until the real one arrives. Alarm
+   * panels are left out: arming needs a mode and usually a code.
+   */
+  _entityControl(domain, state) {
+    const pair = (isOn, off, on) => (isOn ? off : on);
+    switch (domain) {
+      case 'button':
+      case 'input_button':
+        return { service: 'press', label: 'Press', done: 'Pressed', next: null };
+      case 'script':
+        return { service: 'turn_on', label: 'Run', done: 'Started', next: null };
+      case 'cover':
+        return pair(state === 'open' || state === 'opening',
+          { service: 'close_cover', label: 'Close', done: 'Closing', next: 'closed' },
+          { service: 'open_cover', label: 'Open', done: 'Opening', next: 'open' });
+      case 'valve':
+        return pair(state === 'open' || state === 'opening',
+          { service: 'close_valve', label: 'Close', done: 'Closing', next: 'closed' },
+          { service: 'open_valve', label: 'Open', done: 'Opening', next: 'open' });
+      case 'lock':
+        return pair(state === 'unlocked' || state === 'unlocking' || state === 'open',
+          { service: 'lock', label: 'Lock', done: 'Locking', next: 'locked' },
+          { service: 'unlock', label: 'Unlock', done: 'Unlocking', next: 'unlocked' });
+      case 'switch':
+      case 'light':
+      case 'input_boolean':
+      case 'automation':
+      case 'fan':
+      case 'media_player':
+      case 'climate':
+      case 'humidifier':
+        return pair(!['off', 'standby', 'unavailable', 'unknown', undefined, null].includes(state),
+          { service: 'turn_off', label: 'Turn Off', done: 'Turned off', next: 'off' },
+          { service: 'turn_on', label: 'Turn On', done: 'Turned on', next: 'on' });
+      default:
+        return null;
+    }
+  }
+
   getDeviceName(deviceId) {
     const dev = this.deviceInfo?.[deviceId];
     if (!dev) return deviceId;
@@ -10847,49 +10890,6 @@ class EntityManagerPanel extends HTMLElement {
       const cardEntityId = btn.closest('[data-entity-id]')?.dataset.entityId;
       btn.style.display = cardEntityId && this.selectedEntities.has(cardEntityId) ? '' : 'none';
     });
-  }
-
-  /**
-   * The one-button control Entity Details offers for a domain in a given state:
-   * `{ service, label, done, next }`, or null when there is nothing sensible to
-   * offer. Each domain has its own verbs; `cover.turn_on` and `lock.turn_on` do
-   * not exist. `next` is the state to show until the real one arrives. Alarm
-   * panels are left out: arming needs a mode and usually a code.
-   */
-  _entityControl(domain, state) {
-    const pair = (isOn, off, on) => (isOn ? off : on);
-    switch (domain) {
-      case 'button':
-      case 'input_button':
-        return { service: 'press', label: 'Press', done: 'Pressed', next: null };
-      case 'script':
-        return { service: 'turn_on', label: 'Run', done: 'Started', next: null };
-      case 'cover':
-        return pair(state === 'open' || state === 'opening',
-          { service: 'close_cover', label: 'Close', done: 'Closing', next: 'closed' },
-          { service: 'open_cover', label: 'Open', done: 'Opening', next: 'open' });
-      case 'valve':
-        return pair(state === 'open' || state === 'opening',
-          { service: 'close_valve', label: 'Close', done: 'Closing', next: 'closed' },
-          { service: 'open_valve', label: 'Open', done: 'Opening', next: 'open' });
-      case 'lock':
-        return pair(state === 'unlocked' || state === 'unlocking' || state === 'open',
-          { service: 'lock', label: 'Lock', done: 'Locking', next: 'locked' },
-          { service: 'unlock', label: 'Unlock', done: 'Unlocking', next: 'unlocked' });
-      case 'switch':
-      case 'light':
-      case 'input_boolean':
-      case 'automation':
-      case 'fan':
-      case 'media_player':
-      case 'climate':
-      case 'humidifier':
-        return pair(!['off', 'standby', 'unavailable', 'unknown', undefined, null].includes(state),
-          { service: 'turn_off', label: 'Turn Off', done: 'Turned off', next: 'off' },
-          { service: 'turn_on', label: 'Turn On', done: 'Turned on', next: 'on' });
-      default:
-        return null;
-    }
   }
 
   async enableEntity(entityId, skipUndo = false) {
