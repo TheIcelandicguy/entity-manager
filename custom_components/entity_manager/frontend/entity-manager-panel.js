@@ -4198,6 +4198,13 @@ class EntityManagerPanel extends HTMLElement {
       { id: 'hacs',        icon: EM_ICONS.cart,        title: 'HACS Store' },
       { id: 'lovelace',    icon: EM_ICONS.dashboard,   title: 'Lovelace Cards' },
       { id: 'activity',    icon: EM_ICONS.activityLog, title: 'Activity Log' },
+      { id: 'lastactivity', icon: EM_ICONS.activity,   title: 'Last Activity' },
+      { id: 'views',       icon: EM_ICONS.bookmark,    title: 'Saved Views & Presets' },
+      { id: 'areaassign',  icon: EM_ICONS.area,        title: 'Area Assignment' },
+      { id: 'devtypes',    icon: EM_ICONS.type,        title: 'Device Types & Colours' },
+      { id: 'automations', icon: EM_ICONS.automation,  title: 'Automations & Helpers' },
+      { id: 'configerrors', icon: EM_ICONS.configHealth, title: 'Config Errors' },
+      { id: 'browsers',    icon: EM_ICONS.television,  title: 'Browsers (browser_mod)' },
       { id: 'themes',      icon: EM_ICONS.palette,     title: 'Themes' },
       { id: 'columns',     icon: EM_ICONS.columns,     title: 'Columns' },
     ];
@@ -4239,7 +4246,7 @@ class EntityManagerPanel extends HTMLElement {
                 <li><strong>Status filter:</strong> All / Enabled Only / Disabled Only</li>
                 <li><strong>Sidebar → Integrations:</strong> click to filter by integration</li>
                 <li><strong>Sidebar → Labels:</strong> click to filter by HA label</li>
-                <li><strong>Sidebar → Domains:</strong> click to filter by domain</li>
+                <li><strong>Sidebar → Saved Views:</strong> keep a combination of these filters under a name — see <em>Saved Views &amp; Presets</em></li>
               </ul>
             </div>
 
@@ -4462,7 +4469,7 @@ class EntityManagerPanel extends HTMLElement {
             <div class="help-section" id="help-updates">
               <h3>${this._icon(EM_ICONS.update, '16px')} Updates</h3>
               <ul>
-                <li>Click the <strong>Updates</strong> stat card to see pending HA updates</li>
+                <li>Click the <strong>Updates</strong> filter in the toolbar (it shows how many are pending) to see pending HA updates</li>
                 <li>Select individual entities and install updates one by one or in bulk</li>
                 <li>Live progress ring shows installation percentage</li>
                 <li>Optional: create an HA auto-backup before installing</li>
@@ -4473,7 +4480,7 @@ class EntityManagerPanel extends HTMLElement {
             <div class="help-section" id="help-undo">
               <h3>${this._icon(EM_ICONS.undo, '16px')} Undo / Redo</h3>
               <ul>
-                <li>Sidebar → Actions → Undo / Redo buttons</li>
+                <li>Sidebar → Actions → <strong>History</strong> lists every step that can be undone or redone, newest first, each with its own Undo or Redo button. Undoing an older step also undoes the newer ones above it</li>
                 <li>Up to 50 undo steps — works for enable, disable, rename, display names and voice aliases/exposure</li>
                 <li>Removing an entity cannot be undone</li>
               </ul>
@@ -4512,13 +4519,83 @@ class EntityManagerPanel extends HTMLElement {
               <ul>
                 <li>Sidebar → Activity Log to open the full HA logbook view</li>
                 <li>Shows all entity state changes across your entire Home Assistant — not just Entity Manager actions</li>
-                <li>Default range: last 7 days — switch to 1h / 6h / 24h / 7d with the range buttons</li>
+                <li>Default range: the last hour — switch to 1h / 6h / 24h / 7d with the range buttons</li>
                 <li><strong>Search bar:</strong> filter by entity ID, device name, or message text</li>
                 <li><strong>Integration filter:</strong> click integration chips to show only selected integrations</li>
                 <li><strong>Device filter:</strong> narrow down to specific devices within an integration</li>
                 <li>Filter selections are saved and restored next time you open the log</li>
                 <li>Events grouped by Integration → Device → Entity for easy navigation</li>
                 <li>Shows who or what triggered each change: 🤖 Automation, ⚙️ Script, 👤 User</li>
+              </ul>
+            </div>
+
+            <div class="help-section" id="help-lastactivity">
+              <h3>${this._icon(EM_ICONS.activity, '16px')} Last Activity</h3>
+              <ul>
+                <li>Sidebar → <strong>Last Activity</strong> lists entities by when they last reported a real state, newest first, grouped by kind (automations, scripts, helpers, templates and so on)</li>
+                <li>The time comes from the recorder, so it survives a Home Assistant restart; <em>Never</em> means the recorder has nothing for that entity</li>
+                <li>Search by name, entity ID or device; click a row to open Entity Details</li>
+                <li>The times are kept for an hour in this browser; the refresh button reads them again</li>
+              </ul>
+            </div>
+
+            <div class="help-section" id="help-views">
+              <h3>${this._icon(EM_ICONS.bookmark, '16px')} Saved Views &amp; Presets</h3>
+              <ul>
+                <li><strong>Saved Views</strong> (sidebar) remember how the list is filtered: All / Enabled / Disabled, the domain, the search text and the grouping mode. Click a saved view to apply it; the bin next to it deletes it</li>
+                <li><strong>Presets</strong> (sidebar) remember a set of entities. Select entities, choose <em>Save selection as preset</em>, then use the preset's <strong>Enable</strong> or <strong>Disable</strong> button to switch the whole set, with a confirmation and undo</li>
+                <li>A preset can be renamed or deleted from its row</li>
+                <li>Both are stored in this browser only</li>
+              </ul>
+            </div>
+
+            <div class="help-section" id="help-areaassign">
+              <h3>${this._icon(EM_ICONS.area, '16px')} Area Assignment</h3>
+              <ul>
+                <li>Sidebar → Actions → <strong>Area Assignment</strong> lists every device that has no area, grouped by the area suggested for it</li>
+                <li>A suggestion comes from the device name (✨) or from one of your <strong>mapping rules</strong> (📐 Rule); devices nothing matched are listed as unmatched</li>
+                <li><strong>Apply</strong> sets the area on one device, <strong>Apply All</strong> on every device under one area, and <strong>Apply All Matched</strong> on all of them</li>
+                <li><strong>Mapping Rules:</strong> a rule is a pattern and an area. The pattern matches the start of the device name (Prefix), any part of it (Contains), or as a regular expression (Regex); rules are tried in order and the first match wins. The dialog has a box to test a device name against your rules</li>
+                <li>The same rules feed <strong>Area Suggestions</strong> in the Suggestions view</li>
+              </ul>
+            </div>
+
+            <div class="help-section" id="help-devtypes">
+              <h3>${this._icon(EM_ICONS.type, '16px')} Device Types &amp; Colours</h3>
+              <ul>
+                <li>Every device gets a type: Hardware, Virtual, Mobile, System, Cloud, or Unknown when it cannot be told</li>
+                <li>Click an <strong>Unknown</strong> type badge (or a type you set yourself) to choose one; the picker can also create a type of your own</li>
+                <li>An integration's ⋯ menu can assign a type to all of its unknown devices at once</li>
+                <li><strong>Accent color…</strong> in an integration's ⋯ menu gives that integration its own colour instead of the automatic one; the same dialog removes it again</li>
+                <li>Types you assign and colours you pick are stored in this browser only</li>
+              </ul>
+            </div>
+
+            <div class="help-section" id="help-automations">
+              <h3>${this._icon(EM_ICONS.automation, '16px')} Automations &amp; Helpers</h3>
+              <ul>
+                <li>The <strong>Auto / Scripts / Helpers</strong> tile opens one searchable list of every automation, script and helper</li>
+                <li>The <strong>Templates</strong> tile does the same for template entities</li>
+                <li>These entities have no device, so in the main list they sit under their integration's <em>No device</em> group</li>
+              </ul>
+            </div>
+
+            <div class="help-section" id="help-configerrors">
+              <h3>${this._icon(EM_ICONS.configHealth, '16px')} Config Errors</h3>
+              <ul>
+                <li>In Health &amp; Cleanup: integration entries that failed to set up or are still retrying — usually credentials, the network, or a device that is switched off</li>
+                <li><strong>Reload</strong> retries the integration now. Fixing the cause is done on Home Assistant's own integration page</li>
+                <li>Entities of these entries are left out of the Orphaned list until the entry recovers</li>
+              </ul>
+            </div>
+
+            <div class="help-section" id="help-browsers">
+              <h3>${this._icon(EM_ICONS.television, '16px')} Browsers (browser_mod)</h3>
+              <ul>
+                <li>Shown only when the browser_mod integration is installed: a <strong>Browsers</strong> tile listing every browser it has registered</li>
+                <li>A browser with no activity for 7 days is marked <em>stale</em></li>
+                <li><strong>Disable all</strong> disables a browser's entities (undoable). <strong>Deregister</strong> removes the browser from browser_mod and deletes its entities, which cannot be undone</li>
+                <li>Stale browsers, or every browser except the one you are using, can be deregistered in one step</li>
               </ul>
             </div>
 
