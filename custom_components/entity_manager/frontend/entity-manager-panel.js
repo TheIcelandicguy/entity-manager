@@ -394,12 +394,6 @@ class EntityManagerPanel extends HTMLElement {
     this.initialLoadCount = 20; // Initial entities to show
     this.loadMoreCount = 20; // Entities to load on "Load More"
     
-    // Drag and drop state
-    this.dragDropEnabled = true;
-    this.draggedEntity = null;
-    this.dragOverEntity = null;
-    this.entityOrder = this._loadEntityOrder(); // Custom ordering
-    
     // Labels filter state
     this.selectedLabelFilter = null;
     this.labelsCache = null; // Cache for HA labels
@@ -1207,8 +1201,40 @@ class EntityManagerPanel extends HTMLElement {
   _updateHealthBanner() {
     const banner = this.content?.querySelector('#em-health-banner');
     if (!banner) return;
-    const threshold = parseInt(this._loadFromStorage('em-health-alert-threshold', '5'), 10) || 5;
+    // 0 is a real setting (alert off), so only a missing or broken value falls back to 5
+    const storedThreshold = parseInt(this._loadFromStorage('em-health-alert-threshold', '5'), 10);
+    const threshold = Number.isNaN(storedThreshold) || storedThreshold < 0 ? 5 : storedThreshold;
     const unavail = this.unavailableCount || 0;
+    const editThreshold = () => {
+      this._showPromptDialog(
+        'Health alert threshold',
+        `Alert when this many entities are unavailable (currently ${threshold === 0 ? 'off' : threshold}). Set to 0 to turn the alert off.`,
+        String(threshold),
+        (newVal) => {
+          const n = parseInt(newVal, 10);
+          if (!isNaN(n) && n >= 0) {
+            this._saveToStorage('em-health-alert-threshold', String(n));
+            delete banner.dataset.renderedCount; // force re-render with new threshold
+            this._updateHealthBanner();
+          } else {
+            this._showToast('Enter a number of 0 or more', 'warning');
+          }
+        },
+      );
+    };
+    if (threshold === 0) {
+      // Off: no count and no warning colour, only the way back to the setting
+      if (banner.dataset.renderedCount !== 'off') {
+        banner.dataset.renderedCount = 'off';
+        banner.innerHTML = `
+          <button class="em-health-alert-off" title="The unavailable-entity alert is off. Click to set a threshold.">
+            ${this._icon(EM_ICONS.columns, '13px')} Health alert off
+          </button>`;
+        banner.querySelector('.em-health-alert-off').addEventListener('click', editThreshold);
+      }
+      banner.style.display = '';
+      return;
+    }
     // Persist dismiss state so it survives page reload within the same session
     const storedDismiss = parseInt(this._loadFromStorage('em-health-banner-dismissed', '-1'), 10);
     const dismissed = storedDismiss === unavail;
@@ -1237,23 +1263,7 @@ class EntityManagerPanel extends HTMLElement {
       if (e.target.closest('.em-health-banner-settings, .em-health-banner-dismiss')) return;
       this.showEntityListDialog('unavailable');
     });
-    banner.querySelector('.em-health-banner-settings')?.addEventListener('click', () => {
-      this._showPromptDialog(
-        'Health alert threshold',
-        `Alert when this many entities are unavailable (currently ${threshold}). Set to 0 to disable.`,
-        String(threshold),
-        (newVal) => {
-          const n = parseInt(newVal, 10);
-          if (!isNaN(n) && n >= 0) {
-            this._saveToStorage('em-health-alert-threshold', String(n));
-            delete banner.dataset.renderedCount; // force re-render with new threshold
-            this._updateHealthBanner();
-          } else {
-            this._showToast('Enter a number of 0 or more', 'warning');
-          }
-        },
-      );
-    });
+    banner.querySelector('.em-health-banner-settings')?.addEventListener('click', editThreshold);
     banner.querySelector('.em-health-banner-dismiss')?.addEventListener('click', () => {
       this._saveToStorage('em-health-banner-dismissed', String(unavail));
       banner.style.display = 'none';
@@ -2752,8 +2762,27 @@ class EntityManagerPanel extends HTMLElement {
     });
 
     // "Apply All Matched" button
+    // The tick boxes choose what this button applies: with none ticked it is
+    // "Apply All Matched", with some ticked it applies only those devices.
+    const tickedApplyBtns = () => [...contentEl.querySelectorAll('.em-aa-device-cb:checked')]
+      .map(cb => cb.closest('.em-aa-device-row')?.querySelector('.em-aa-apply-btn'))
+      .filter(Boolean);
+    const syncApplyAllLabel = () => {
+      const btn = contentEl.querySelector('.em-aa-apply-all-btn');
+      if (!btn) return;
+      const ticked = tickedApplyBtns().length;
+      const total = contentEl.querySelectorAll('.em-aa-apply-btn').length;
+      btn.textContent = ticked ? `Apply Selected (${ticked})` : `Apply All Matched (${total})`;
+      btn.disabled = total === 0;
+    };
+    contentEl.querySelectorAll('.em-aa-device-cb').forEach(cb => {
+      cb.addEventListener('click', (e) => e.stopPropagation());
+      cb.addEventListener('change', syncApplyAllLabel);
+    });
+
     contentEl.querySelector('.em-aa-apply-all-btn')?.addEventListener('click', async () => {
-      const allApplyBtns = [...contentEl.querySelectorAll('.em-aa-apply-btn')];
+      const ticked = tickedApplyBtns();
+      const allApplyBtns = ticked.length ? ticked : [...contentEl.querySelectorAll('.em-aa-apply-btn')];
       if (!allApplyBtns.length) return;
       const btn = contentEl.querySelector('.em-aa-apply-all-btn');
       btn.disabled = true; btn.textContent = 'Applying…';
@@ -2798,6 +2827,7 @@ class EntityManagerPanel extends HTMLElement {
       cb.addEventListener('change', () => {
         const group = cb.closest('.em-aa-area-group');
         group?.querySelectorAll('.em-aa-device-cb').forEach(dcb => { dcb.checked = cb.checked; });
+        syncApplyAllLabel();
       });
     });
 
@@ -3082,8 +3112,6 @@ class EntityManagerPanel extends HTMLElement {
                 <input id="brp-search" type="text" placeholder="Search by entity ID or name…"
                        style="width:100%;box-sizing:border-box;padding:6px 8px 6px 28px;border:1.5px solid var(--em-border);border-radius:6px;background:var(--em-bg-secondary);color:var(--em-text-primary);font-size:12px;">
               </div>
-              <label class="bulk-rename-opt-label"><input type="checkbox" id="bulk-regex"> Regex</label>
-              <label class="bulk-rename-opt-label"><input type="checkbox" id="bulk-case"> Case sensitive</label>
               <label class="bulk-rename-opt-label" title="Only entities whose shown name repeats their device name"><input type="checkbox" id="brp-only-doubled"> Duplicate names</label>
               <span id="brp-sel-count" style="font-size:11px;color:var(--em-primary);font-weight:600;white-space:nowrap;flex-shrink:0;padding:2px 9px;background:rgba(33,150,243,0.1);border:1px solid rgba(33,150,243,0.3);border-radius:10px;">${preSelected.size} selected</span>
             </div>
@@ -3517,8 +3545,9 @@ class EntityManagerPanel extends HTMLElement {
       case 'assign-device': {
         this._showDevicePickerDialog(entityId, async (deviceId, deviceName) => {
           try {
+            const oldDeviceId = await this._getEntityDeviceId(entityId);
             await this._hass.callWS({ type: 'entity_manager/assign_entity_device', entity_id: entityId, device_id: deviceId });
-            this._pushUndoAction({ type: 'assign_entity_device', entityId, oldDeviceId: null, newDeviceId: deviceId, deviceName });
+            this._pushUndoAction({ type: 'assign_entity_device', entityId, oldDeviceId, newDeviceId: deviceId, deviceName });
             this._showToast(`${entityId} assigned to ${deviceName}`, 'success');
             this.loadData();
           } catch (err) {
@@ -3721,12 +3750,8 @@ class EntityManagerPanel extends HTMLElement {
     const domain = entityId.split('.')[0];
     const friendlyTitle = state?.attributes?.friendly_name || e.original_name || e.name || entityId;
 
-    // ── Controllable entity flags ──────────────────────────────────
-    const controllableDomains = new Set(['switch','light','input_boolean','automation','fan','cover','media_player','climate','alarm_control_panel','lock','valve','humidifier']);
-    const pressableDomains    = new Set(['button','input_button']);
-    const isControllable = controllableDomains.has(domain);
-    const isPressable    = pressableDomains.has(domain) || domain === 'script';
-    const isOn = state?.state === 'on' || state?.state === 'open' || state?.state === 'playing' || state?.state === 'unlocked';
+    // ── What the control button would do, if this kind of entity has one ──
+    let control = this._entityControl(domain, state?.state);
 
     // ── Helpers ────────────────────────────────────────────────────
     const row = (label, value) => value != null && value !== ''
@@ -3756,7 +3781,7 @@ class EntityManagerPanel extends HTMLElement {
         <span style="font-size:11px;color:var(--em-text-secondary);text-transform:uppercase;letter-spacing:0.4px;font-weight:600">State</span>
         <span class="em-ed-state-val" style="color:${stateColor(state.state)}">${this._escapeHtml(state.state)}</span>
         ${attrs.unit_of_measurement ? `<span style="font-size:13px;color:var(--em-text-secondary)">${this._escapeHtml(attrs.unit_of_measurement)}</span>` : ''}
-        ${(isControllable || isPressable) ? `<button id="em-edd-toggle-btn" class="em-dialog-btn em-dialog-btn-outline-primary" style="font-size:12px;padding:4px 10px;margin-left:4px">${isPressable ? 'Press' : (isOn ? 'Turn Off' : 'Turn On')}</button>` : ''}
+        ${control ? `<button id="em-edd-toggle-btn" class="em-dialog-btn em-dialog-btn-outline-primary" style="font-size:12px;padding:4px 10px;margin-left:4px">${control.label}</button>` : ''}
         <span class="em-ed-hero-times">Changed ${this._escapeHtml(this._fmtAbsDate(state.last_changed))} &nbsp;·&nbsp; Updated ${this._escapeHtml(this._fmtAbsDate(state.last_updated))}</span>
       </div>` : `<div style="font-size:13px;color:var(--em-text-secondary);margin-top:6px">No state available (entity may be disabled)</div>`}
     </div>`;
@@ -3997,29 +4022,25 @@ class EntityManagerPanel extends HTMLElement {
     });
 
     // Toggle / Press button
-    let currentOn = isOn;
     overlay.querySelector('#em-edd-toggle-btn')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
-      const svcDomain = domain;
-      const service = isPressable ? 'press' : (currentOn ? 'turn_off' : 'turn_on');
+      const used = control;
       try {
-        await this._hass.callWS({ type: 'call_service', domain: svcDomain, service, target: { entity_id: entityId } });
-        if (isPressable) {
-          this._showToast(`Pressed ${entityId}`, 'success');
-        } else {
-          currentOn = !currentOn;
-          btn.textContent = currentOn ? 'Turn Off' : 'Turn On';
+        await this._hass.callWS({ type: 'call_service', domain, service: used.service, target: { entity_id: entityId } });
+        if (used.next) {
+          // Show what was asked for until the real state arrives
+          control = this._entityControl(domain, used.next);
+          btn.textContent = control.label;
           const stateVal = overlay.querySelector('.em-ed-state-val');
           if (stateVal) {
-            const newState = currentOn ? 'on' : 'off';
-            stateVal.textContent = newState;
-            stateVal.style.color = stateColor(newState);
+            stateVal.textContent = used.next;
+            stateVal.style.color = stateColor(used.next);
           }
-          this._showToast(`Turned ${currentOn ? 'on' : 'off'} ${entityId}`, 'success');
         }
+        this._showToast(`${used.done} ${entityId}`, 'success');
       } catch (err) {
-        this._showToast(`${isPressable ? 'Press' : 'Toggle'} failed: ${err?.message || err}`, 'danger');
-        console.error('[EM] entity details toggle/press failed', entityId, err);
+        this._showToast(`${used.label} failed: ${err?.message || err}`, 'error');
+        console.error('[EM] entity details control failed', entityId, err);
       }
     });
 
@@ -4837,7 +4858,10 @@ class EntityManagerPanel extends HTMLElement {
         this._showToast(`${verb} display name`, 'info');
         break;
       case 'assign_entity_device':
-        if (isUndo) {
+        if (isUndo && action.oldDeviceId) {
+          // It was moved from another device: put it back there
+          await this._hass.callWS({ type: 'entity_manager/assign_entity_device', entity_id: action.entityId, device_id: action.oldDeviceId });
+        } else if (isUndo) {
           await this._hass.callWS({ type: 'entity_manager/unassign_entity_device', entity_id: action.entityId });
         } else {
           await this._hass.callWS({ type: 'entity_manager/assign_entity_device', entity_id: action.entityId, device_id: action.newDeviceId });
@@ -6210,125 +6234,6 @@ class EntityManagerPanel extends HTMLElement {
     });
   }
   
-  // ===== DRAG AND DROP =====
-  
-  _loadEntityOrder() {
-    return this._loadFromStorage('em-entity-order', {});
-  }
-
-  _saveEntityOrder() {
-    this._saveToStorage('em-entity-order', this.entityOrder);
-  }
-  
-  _initDragDrop(entityItem) {
-    if (!this.dragDropEnabled) return;
-    
-    entityItem.setAttribute('draggable', 'true');
-    
-    entityItem.addEventListener('dragstart', (e) => {
-      this.draggedEntity = entityItem.dataset.entityId;
-      entityItem.classList.add('dragging');
-      e.dataTransfer.effectAllowed = 'move';
-      e.dataTransfer.setData('text/plain', this.draggedEntity);
-    });
-    
-    entityItem.addEventListener('dragend', () => {
-      entityItem.classList.remove('dragging');
-      this.draggedEntity = null;
-      this.dragOverEntity = null;
-      
-      // Remove all drag-over classes
-      this.content.querySelectorAll('.drag-over').forEach(el => {
-        el.classList.remove('drag-over', 'drag-over-top', 'drag-over-bottom');
-      });
-    });
-    
-    entityItem.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      if (!this.draggedEntity || this.draggedEntity === entityItem.dataset.entityId) return;
-      
-      e.dataTransfer.dropEffect = 'move';
-      
-      const rect = entityItem.getBoundingClientRect();
-      const midY = rect.top + rect.height / 2;
-      
-      // Remove previous drag-over states
-      this.content.querySelectorAll('.drag-over').forEach(el => {
-        if (el !== entityItem) {
-          el.classList.remove('drag-over', 'drag-over-top', 'drag-over-bottom');
-        }
-      });
-      
-      entityItem.classList.add('drag-over');
-      if (e.clientY < midY) {
-        entityItem.classList.add('drag-over-top');
-        entityItem.classList.remove('drag-over-bottom');
-      } else {
-        entityItem.classList.add('drag-over-bottom');
-        entityItem.classList.remove('drag-over-top');
-      }
-    });
-    
-    entityItem.addEventListener('dragleave', () => {
-      entityItem.classList.remove('drag-over', 'drag-over-top', 'drag-over-bottom');
-    });
-    
-    entityItem.addEventListener('drop', (e) => {
-      e.preventDefault();
-      entityItem.classList.remove('drag-over', 'drag-over-top', 'drag-over-bottom');
-      
-      if (!this.draggedEntity || this.draggedEntity === entityItem.dataset.entityId) return;
-      
-      const targetId = entityItem.dataset.entityId;
-      const integrationEl = entityItem.closest('.entity-list');
-      const integrationId = integrationEl?.dataset.integration;
-      
-      if (!integrationId) return;
-      
-      // Get current order or create new one
-      if (!this.entityOrder[integrationId]) {
-        this.entityOrder[integrationId] = [];
-      }
-      
-      // Determine position
-      const rect = entityItem.getBoundingClientRect();
-      const insertBefore = e.clientY < rect.top + rect.height / 2;
-      
-      // Update order
-      const order = this.entityOrder[integrationId];
-      const draggedIdx = order.indexOf(this.draggedEntity);
-      
-      // Remove dragged from current position if exists
-      if (draggedIdx > -1) {
-        order.splice(draggedIdx, 1);
-      }
-      
-      // Find new target index (may have shifted)
-      let newTargetIdx = order.indexOf(targetId);
-      if (newTargetIdx === -1) {
-        // Target not in order yet, add it
-        order.push(targetId);
-        newTargetIdx = order.length - 1;
-      }
-      
-      // Insert at correct position
-      const insertIdx = insertBefore ? newTargetIdx : newTargetIdx + 1;
-      order.splice(insertIdx, 0, this.draggedEntity);
-      
-      this._saveEntityOrder();
-      this._showToast('Entity order updated', 'success');
-      this.updateView();
-    });
-  }
-  
-  _attachDragDropListeners() {
-    if (!this.dragDropEnabled) return;
-    
-    this.content.querySelectorAll('.entity-item').forEach(item => {
-      this._initDragDrop(item);
-    });
-  }
-  
   // ===== GROUPS =====
 
   _setSmartGroupMode(mode) {
@@ -7471,6 +7376,49 @@ class EntityManagerPanel extends HTMLElement {
     } catch (error) {
       console.error('Entity Manager - Error loading counts:', error);
       this.updateView();
+    }
+  }
+
+  /**
+   * The one-button control Entity Details offers for a domain in a given state:
+   * `{ service, label, done, next }`, or null when there is nothing sensible to
+   * offer. Each domain has its own verbs; `cover.turn_on` and `lock.turn_on` do
+   * not exist. `next` is the state to show until the real one arrives. Alarm
+   * panels are left out: arming needs a mode and usually a code.
+   */
+  _entityControl(domain, state) {
+    const pair = (isOn, off, on) => (isOn ? off : on);
+    switch (domain) {
+      case 'button':
+      case 'input_button':
+        return { service: 'press', label: 'Press', done: 'Pressed', next: null };
+      case 'script':
+        return { service: 'turn_on', label: 'Run', done: 'Started', next: null };
+      case 'cover':
+        return pair(state === 'open' || state === 'opening',
+          { service: 'close_cover', label: 'Close', done: 'Closing', next: 'closed' },
+          { service: 'open_cover', label: 'Open', done: 'Opening', next: 'open' });
+      case 'valve':
+        return pair(state === 'open' || state === 'opening',
+          { service: 'close_valve', label: 'Close', done: 'Closing', next: 'closed' },
+          { service: 'open_valve', label: 'Open', done: 'Opening', next: 'open' });
+      case 'lock':
+        return pair(state === 'unlocked' || state === 'unlocking' || state === 'open',
+          { service: 'lock', label: 'Lock', done: 'Locking', next: 'locked' },
+          { service: 'unlock', label: 'Unlock', done: 'Unlocking', next: 'unlocked' });
+      case 'switch':
+      case 'light':
+      case 'input_boolean':
+      case 'automation':
+      case 'fan':
+      case 'media_player':
+      case 'climate':
+      case 'humidifier':
+        return pair(!['off', 'standby', 'unavailable', 'unknown', undefined, null].includes(state),
+          { service: 'turn_off', label: 'Turn Off', done: 'Turned off', next: 'off' },
+          { service: 'turn_on', label: 'Turn On', done: 'Turned on', next: 'on' });
+      default:
+        return null;
     }
   }
 
@@ -8814,9 +8762,16 @@ class EntityManagerPanel extends HTMLElement {
       const integrationName = integration.integration.toLowerCase();
       const deviceName = this.getDeviceName(deviceId).toLowerCase();
       const termLower = this.searchTerm.toLowerCase();
+      // The name the user gave it, the name HA shows, and this browser's nickname
+      const shownNames = [
+        entity.name,
+        this._hass?.states?.[entity.entity_id]?.attributes?.friendly_name,
+        this.entityAliases?.[entity.entity_id],
+      ].filter(n => typeof n === 'string' && n).map(n => n.toLowerCase());
       return (
         this._fuzzyMatch(entityId, termLower) ||
         this._fuzzyMatch(originalName, termLower) ||
+        shownNames.some(n => this._fuzzyMatch(n, termLower)) ||
         this._fuzzyMatch(integrationName, termLower) ||
         this._fuzzyMatch(deviceName, termLower)
       );
@@ -10652,7 +10607,7 @@ class EntityManagerPanel extends HTMLElement {
           btn.classList.toggle('toggle-on');
           btn.title = btn.classList.contains('toggle-on') ? 'Turn off' : 'Turn on';
         } catch (err) {
-          this._showToast(`Toggle failed: ${err}`, 'danger');
+          this._showToast(`Toggle failed: ${err?.message || err}`, 'error');
         }
       });
     });
@@ -10670,7 +10625,7 @@ class EntityManagerPanel extends HTMLElement {
           });
           this._showToast(`Pressed ${entityId}`, 'success');
         } catch (err) {
-          this._showToast(`Press failed: ${err?.message || err}`, 'danger');
+          this._showToast(`Press failed: ${err?.message || err}`, 'error');
           console.error('[EM] button.press failed', entityId, err);
         }
       });
@@ -10877,8 +10832,6 @@ class EntityManagerPanel extends HTMLElement {
       });
     });
     
-    // Drag and drop
-    this._attachDragDropListeners();
 
     // Sync integration checkbox indeterminate states — this DOM property can't be set via HTML attribute
     this.content.querySelectorAll('.integration-select-checkbox[data-indeterminate="true"]').forEach(cb => {
@@ -12507,9 +12460,12 @@ class EntityManagerPanel extends HTMLElement {
     });
 
     // Refresh — invalidate cache and reload
-    contentEl.querySelector('#em-at-refresh')?.addEventListener('click', () => {
+    contentEl.querySelector('#em-at-refresh')?.addEventListener('click', async () => {
       try { localStorage.removeItem('em_lastActivityCache'); } catch {}
-      this._loadLastActivityCache(); // re-fetches from recorder; calls updateView() when done
+      await this._loadLastActivityCache(); // re-fetches from the recorder
+      // This view is built once from the cache, so it has to be built again
+      // to show the new times; the main list's own redraw does not reach it.
+      if (this.content.querySelector('.em-inline-view[data-view="activity-timeline"]')) this._refreshView();
     });
 
     // Row click → entity details
@@ -13712,7 +13668,7 @@ class EntityManagerPanel extends HTMLElement {
       const bulkLabel = items[0]?.actionLabel || 'Apply';
       const sectionHints = {
         health: 'Unavailable for 7+ days — likely dead or long-gone devices. <b>Disable</b> stops HA tracking them (re-enable anytime); <b>Ignore</b> hides a row here permanently (restorable below).',
-        disable: 'Diagnostic entities with no state change in 30+ days — disabling them reduces database noise without losing anything. Re-enable anytime.',
+        disable: 'Diagnostic entities whose state the recorder has never seen change, with at least 7 days on record — disabling them reduces database noise without losing anything. Re-enable anytime.',
       };
       const body = `<div style="padding:2px 0">
         ${sectionHints[sectionKey] ? this._sectionHint(sectionHints[sectionKey], 'help-suggestions') : ''}
@@ -16971,7 +16927,8 @@ class EntityManagerPanel extends HTMLElement {
             for (const dash of dashboardList) {
               if (!dash._config) continue;
               const dashName = dash.title || dash.url_path || 'Overview';
-              const dashUrl = dash.url_path ? `/lovelace/${dash.url_path}` : '/lovelace';
+              // A dashboard is a top-level route: /<url_path>, not /lovelace/<url_path>
+              const dashUrl = dash.url_path ? `/${dash.url_path}` : '/lovelace';
               let dashCards = 0;
               let dashViews = 0;
 
