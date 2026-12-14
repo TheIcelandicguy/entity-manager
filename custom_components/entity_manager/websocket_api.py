@@ -28,6 +28,7 @@ from .rename_log import get_rename_log
 from .voice_assistant import (
     INTENT_DISABLE_ENTITY,
     INTENT_ENABLE_ENTITY,
+    alias_strings,
     resolve_voice_target,
 )
 from .voice_sentences import (
@@ -2259,7 +2260,7 @@ async def handle_get_entity_details(
         return
 
     # Build entity info
-    aliases: list[str] = list(entry.aliases) if entry.aliases else []
+    aliases: list[str] = alias_strings(entry.aliases)
     labels: list[str] = list(entry.labels) if entry.labels else []
     capabilities = entry.capabilities or {}
 
@@ -2741,7 +2742,7 @@ async def handle_resolve_voice_target(
                     "entity_id": entry.entity_id,
                     "name": entry.name if isinstance(entry.name, str) else None,
                     "original_name": entry.original_name,
-                    "aliases": sorted(entry.aliases or []),
+                    "aliases": sorted(alias_strings(entry.aliases)),
                     "disabled": entry.disabled_by is not None,
                     "state": state.state if state else None,
                 }

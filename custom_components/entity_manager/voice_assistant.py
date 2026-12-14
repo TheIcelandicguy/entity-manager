@@ -11,6 +11,7 @@ import logging
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -59,6 +60,20 @@ def _folded_form(text: str) -> str:
     folded = _spoken_form(text).translate(_TRANSLITERATE)
     decomposed = unicodedata.normalize("NFKD", folded)
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+def alias_strings(aliases: Any) -> list[str]:
+    """The aliases that are plain text, in the order HA holds them.
+
+    HA 2026 keeps a sentinel in the alias list for "the entity's own computed
+    name". It is not a string, cannot be sorted against one and means nothing
+    to a caller that wants the extra names, so it is left out. Older releases
+    hold a set of strings, which is sorted so the result is stable.
+    """
+    if not aliases:
+        return []
+    found = [alias for alias in aliases if isinstance(alias, str) and alias]
+    return sorted(found) if isinstance(aliases, (set, frozenset)) else found
 
 
 @dataclass
@@ -122,7 +137,7 @@ def resolve_voice_target(hass: HomeAssistant, spoken: str) -> VoiceResolution:
                 entry.name,
                 entry.original_name,
                 entry.entity_id.split(".")[1],
-                *(entry.aliases or ()),  # HA's own answer to an awkward name
+                *alias_strings(entry.aliases),  # HA's answer to an awkward name
             )
             if isinstance(name, str) and name
         ]

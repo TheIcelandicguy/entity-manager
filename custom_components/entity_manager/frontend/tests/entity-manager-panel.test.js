@@ -1726,6 +1726,75 @@ describe('the Voice view', () => {
     expect(rows[0].dataset.entity).toBe('light.skrifstofa_loftljos');
     expect(rows[0].innerHTML).toContain('office ceiling light');
   });
+
+  // Home Assistant's registry list carries no aliases; the full entries do,
+  // and they can hold a null standing for the entity's own name.
+  function aliasHass(stored) {
+    const writes = [];
+    const callWS = vi.fn().mockImplementation(msg => {
+      if (msg.type === 'config/entity_registry/list') {
+        return Promise.resolve(Object.keys(stored).map(id => ({ entity_id: id, name: id })));
+      }
+      if (msg.type === 'config/entity_registry/get_entries') {
+        return Promise.resolve(Object.fromEntries(msg.entity_ids.map(id => [id, { entity_id: id, aliases: stored[id] }])));
+      }
+      if (msg.type === 'config/entity_registry/get') {
+        return Promise.resolve({ entity_id: msg.entity_id, aliases: [...stored[msg.entity_id]] });
+      }
+      if (msg.type === 'config/entity_registry/update') {
+        writes.push(msg);
+        stored[msg.entity_id] = msg.aliases;
+      }
+      return Promise.resolve({});
+    });
+    return { callWS, writes };
+  }
+
+  it('reads aliases from the full entries when the list has none', async () => {
+    const { callWS } = aliasHass({ 'light.gangur': [null, 'gamla nafnið'], 'light.stofa': [null] });
+    const el = makeVoicePanel(callWS);
+
+    const rows = await el._voiceEntityRows();
+
+    expect(rows.find(r => r.entity_id === 'light.gangur').aliases).toEqual(['gamla nafnið']);
+    expect(rows.find(r => r.entity_id === 'light.stofa').aliases).toEqual([]);
+  });
+
+  it('adds an alias to what Home Assistant holds, not to what the list showed', async () => {
+    const stored = { 'light.gangur': [null, 'gamla nafnið'] };
+    const { callWS, writes } = aliasHass(stored);
+    const el = makeVoicePanel(callWS);
+    el._pushUndoAction = vi.fn();
+    el._showToast = vi.fn();
+    const row = { entity_id: 'light.gangur', name: 'Gangur', aliases: [] }; // a stale, empty row
+
+    const res = await el._editVoiceAliases(row, held => [...held, 'hall light']);
+
+    expect(writes).toHaveLength(1);
+    expect(writes[0].aliases).toEqual([null, 'gamla nafnið', 'hall light']);
+    expect(row.aliases).toEqual(['gamla nafnið', 'hall light']);
+    expect(res.before).toEqual([null, 'gamla nafnið']);
+    expect(el._pushUndoAction).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'voice_alias_change',
+      oldAliases: [null, 'gamla nafnið'],
+      newAliases: [null, 'gamla nafnið', 'hall light'],
+    }));
+  });
+
+  it('writes nothing when the current aliases cannot be read', async () => {
+    const callWS = vi.fn().mockImplementation(msg => (msg.type === 'config/entity_registry/get'
+      ? Promise.reject(new Error('offline'))
+      : Promise.resolve({})));
+    const el = makeVoicePanel(callWS);
+    el._showToast = vi.fn();
+    el._pushUndoAction = vi.fn();
+
+    const res = await el._editVoiceAliases({ entity_id: 'light.gangur', aliases: [] }, held => [...held, 'x']);
+
+    expect(res).toBeNull();
+    expect(callWS.mock.calls.some(([m]) => m.type === 'config/entity_registry/update')).toBe(false);
+    expect(el._pushUndoAction).not.toHaveBeenCalled();
+  });
 });
 
 

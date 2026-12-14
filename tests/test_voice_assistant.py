@@ -19,6 +19,7 @@ from custom_components.entity_manager.voice_assistant import (
     _folded_form,
     _resolve_entity_id,
     _spoken_form,
+    alias_strings,
     async_setup_intents,
     resolve_voice_target,
 )
@@ -287,6 +288,18 @@ async def test_resolve_matches_an_alias(hass: HomeAssistant) -> None:
     entry = _register(entity_reg, "switch.tafla_b_gr_13", "Tafla B Gr.13 Uppþvottavél")
     entity_reg.async_update_entity(entry.entity_id, aliases={"dishwasher"})
     assert _resolve_entity_id(hass, "dishwasher") == "switch.tafla_b_gr_13"
+
+
+def test_alias_strings_leaves_out_the_computed_name_marker() -> None:
+    """HA 2026 mixes a non-string marker into the list; sorting it would raise."""
+    marker = object()
+    assert alias_strings([marker, "hall light", "", "gangur"]) == [
+        "hall light",
+        "gangur",
+    ]
+    assert alias_strings({"b", "a"}) == ["a", "b"]
+    assert alias_strings(None) == []
+    assert alias_strings([marker]) == []
 
 
 async def test_accentless_query_still_prefers_an_exact_match(
