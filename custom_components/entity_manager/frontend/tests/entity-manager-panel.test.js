@@ -819,6 +819,78 @@ describe('_headerPill(scopeAttrs, activeFilter, kind, value, text, count, color)
   });
 });
 
+describe('label changes and their undo', () => {
+  // A small stand-in for the two registries
+  function labelHass({ entity = [], device = [], failRead = false } = {}) {
+    const store = { entity: [...entity], device: [...device] };
+    const callWS = vi.fn().mockImplementation(msg => {
+      if (msg.type === 'config/entity_registry/get') {
+        return failRead
+          ? Promise.reject(new Error('offline'))
+          : Promise.resolve({ entity_id: msg.entity_id, device_id: 'dev1', labels: [...store.entity] });
+      }
+      if (msg.type === 'config/device_registry/get') return Promise.resolve({ id: 'dev1', labels: [...store.device] });
+      if (msg.type === 'config/entity_registry/update') store.entity = msg.labels;
+      if (msg.type === 'config/device_registry/update') store.device = msg.labels;
+      return Promise.resolve({});
+    });
+    return { store, callWS };
+  }
+
+  function labelPanel(hassParts) {
+    const el = makePanel();
+    el._hass = { ...el._hass, callWS: hassParts.callWS };
+    el._showToast = vi.fn();
+    el._pushUndoAction = vi.fn();
+    return el;
+  }
+
+  it('undoing a label put on the device leaves the entity labels alone', async () => {
+    const parts = labelHass({ entity: ['ljos'], device: [] });
+    const el = labelPanel(parts);
+
+    await el._addLabelToEntity('light.gangur', 'nytt', 'device');
+    expect(parts.store).toEqual({ entity: ['ljos'], device: ['nytt'] });
+
+    const [action] = el._pushUndoAction.mock.calls[0];
+    await el._executeAction(action, true);
+
+    expect(parts.store).toEqual({ entity: ['ljos'], device: [] });
+  });
+
+  it('undo and redo still restore the entity side when that is what changed', async () => {
+    const parts = labelHass({ entity: ['ljos'] });
+    const el = labelPanel(parts);
+
+    await el._addLabelToEntity('light.gangur', 'nytt', 'entity');
+    const [action] = el._pushUndoAction.mock.calls[0];
+    await el._executeAction(action, true);
+    expect(parts.store.entity).toEqual(['ljos']);
+    await el._executeAction(action, false);
+    expect(parts.store.entity).toEqual(['ljos', 'nytt']);
+  });
+
+  it('adding a label writes nothing when the current labels cannot be read', async () => {
+    const parts = labelHass({ entity: ['ljos'], failRead: true });
+    const el = labelPanel(parts);
+
+    await expect(el._addLabelToEntity('light.gangur', 'nytt', 'entity')).rejects.toThrow('offline');
+
+    expect(parts.store.entity).toEqual(['ljos']);
+    expect(el._pushUndoAction).not.toHaveBeenCalled();
+  });
+
+  it('removing a label the entity does not have writes nothing and records no undo step', async () => {
+    const parts = labelHass({ entity: ['ljos'] });
+    const el = labelPanel(parts);
+
+    await el._removeLabelFromEntity('light.gangur', 'annad', 'entity');
+
+    expect(parts.callWS.mock.calls.some(([m]) => m.type.endsWith('/update'))).toBe(false);
+    expect(el._pushUndoAction).not.toHaveBeenCalled();
+  });
+});
+
 describe('label pill colour', () => {
   it('uses the HA label colour, and the primary accent when a label has none', () => {
     const el = makePillPanel();

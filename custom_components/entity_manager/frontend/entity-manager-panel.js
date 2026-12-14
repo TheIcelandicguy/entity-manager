@@ -4777,8 +4777,15 @@ class EntityManagerPanel extends HTMLElement {
       case 'labels_change': {
         const el = isUndo ? action.beforeEntity : action.afterEntity;
         const dl = isUndo ? action.beforeDevice : action.afterDevice;
-        await this._hass.callWS({ type: 'config/entity_registry/update', entity_id: action.entityId, labels: el });
-        if (action.deviceId && dl) {
+        // Write only the side this step changed. A label put on the device
+        // alone records empty entity lists, and writing those back used to
+        // strip every label the entity had.
+        const sideChanged = (before, after) => Array.isArray(before) && Array.isArray(after)
+          && JSON.stringify([...before].sort()) !== JSON.stringify([...after].sort());
+        if (sideChanged(action.beforeEntity, action.afterEntity)) {
+          await this._hass.callWS({ type: 'config/entity_registry/update', entity_id: action.entityId, labels: el });
+        }
+        if (action.deviceId && sideChanged(action.beforeDevice, action.afterDevice)) {
           await this._hass.callWS({ type: 'config/device_registry/update', device_id: action.deviceId, labels: dl });
         }
         this.labeledEntitiesCache = null;
@@ -5445,7 +5452,11 @@ class EntityManagerPanel extends HTMLElement {
     this._reRenderSidebar();
   }
 
-  async _getEntityLabels(entityId) {
+  /**
+   * `strict` is for callers about to write the list back: a failed read must
+   * stop them, because an empty answer would replace the labels that exist.
+   */
+  async _getEntityLabels(entityId, { strict = false } = {}) {
     try {
       // Use /get (not /list) — list omits labels in some HA versions
       const entry = await this._hass.callWS({
@@ -5458,11 +5469,12 @@ class EntityManagerPanel extends HTMLElement {
       return Array.isArray(raw) ? raw : Array.from(raw);
     } catch (e) {
       console.error('Error getting entity labels:', e);
+      if (strict) throw e;
       return [];
     }
   }
   
-  async _getDeviceLabels(deviceId) {
+  async _getDeviceLabels(deviceId, { strict = false } = {}) {
     try {
       const entry = await this._hass.callWS({
         type: 'config/device_registry/get',
@@ -5473,6 +5485,7 @@ class EntityManagerPanel extends HTMLElement {
       return Array.isArray(raw) ? raw : Array.from(raw);
     } catch (e) {
       console.error('Error getting device labels:', e);
+      if (strict) throw e;
       return [];
     }
   }
@@ -5494,7 +5507,7 @@ class EntityManagerPanel extends HTMLElement {
       let beforeEntity = [], afterEntity = [], beforeDevice = [], afterDevice = [], deviceId = null;
       let changed = false;
       if (target === 'entity' || target === 'both') {
-        beforeEntity = await this._getEntityLabels(entityId);
+        beforeEntity = await this._getEntityLabels(entityId, { strict: true });
         if (!beforeEntity.includes(labelId)) {
           afterEntity = [...beforeEntity, labelId];
           await this._hass.callWS({
@@ -5510,7 +5523,7 @@ class EntityManagerPanel extends HTMLElement {
       if (target === 'device' || target === 'both') {
         deviceId = await this._getEntityDeviceId(entityId);
         if (deviceId) {
-          beforeDevice = await this._getDeviceLabels(deviceId);
+          beforeDevice = await this._getDeviceLabels(deviceId, { strict: true });
           if (!beforeDevice.includes(labelId)) {
             afterDevice = [...beforeDevice, labelId];
             await this._hass.callWS({
@@ -5536,19 +5549,25 @@ class EntityManagerPanel extends HTMLElement {
   async _removeLabelFromEntity(entityId, labelId, target = 'both') {
     try {
       let beforeEntity = [], afterEntity = [], beforeDevice = [], afterDevice = [], deviceId = null;
+      let changed = false;
       if (target === 'entity' || target === 'both') {
-        beforeEntity = await this._getEntityLabels(entityId);
-        afterEntity = beforeEntity.filter(l => l !== labelId);
-        await this._hass.callWS({
-          type: 'config/entity_registry/update',
-          entity_id: entityId,
-          labels: afterEntity,
-        });
+        beforeEntity = await this._getEntityLabels(entityId, { strict: true });
+        if (beforeEntity.includes(labelId)) {
+          afterEntity = beforeEntity.filter(l => l !== labelId);
+          await this._hass.callWS({
+            type: 'config/entity_registry/update',
+            entity_id: entityId,
+            labels: afterEntity,
+          });
+          changed = true;
+        } else {
+          afterEntity = beforeEntity;
+        }
       }
       if (target === 'device' || target === 'both') {
         deviceId = await this._getEntityDeviceId(entityId);
         if (deviceId) {
-          beforeDevice = await this._getDeviceLabels(deviceId);
+          beforeDevice = await this._getDeviceLabels(deviceId, { strict: true });
           if (beforeDevice.includes(labelId)) {
             afterDevice = beforeDevice.filter(l => l !== labelId);
             await this._hass.callWS({
@@ -5556,12 +5575,15 @@ class EntityManagerPanel extends HTMLElement {
               device_id: deviceId,
               labels: afterDevice,
             });
+            changed = true;
           } else {
             afterDevice = beforeDevice;
           }
         }
       }
-      this._pushUndoAction({ type: 'labels_change', entityId, deviceId, beforeEntity, afterEntity, beforeDevice, afterDevice });
+      if (changed) {
+        this._pushUndoAction({ type: 'labels_change', entityId, deviceId, beforeEntity, afterEntity, beforeDevice, afterDevice });
+      }
     } catch (e) {
       console.error('Error removing label:', e);
       throw e;
@@ -5997,7 +6019,7 @@ class EntityManagerPanel extends HTMLElement {
         try {
           let beforeEntity = [], afterEntity = [], beforeDevice = [], afterDevice = [], deviceId = null;
           if (target === 'entity' || target === 'both') {
-            beforeEntity = await this._getEntityLabels(entityId);
+            beforeEntity = await this._getEntityLabels(entityId, { strict: true });
             afterEntity = [...new Set([...beforeEntity, ...selectedLabels])];
             if (afterEntity.length !== beforeEntity.length) {
               await this._hass.callWS({ type: 'config/entity_registry/update', entity_id: entityId, labels: afterEntity });
@@ -6008,7 +6030,7 @@ class EntityManagerPanel extends HTMLElement {
           if (target === 'device' || target === 'both') {
             deviceId = await this._getEntityDeviceId(entityId);
             if (deviceId) {
-              beforeDevice = await this._getDeviceLabels(deviceId);
+              beforeDevice = await this._getDeviceLabels(deviceId, { strict: true });
               afterDevice = [...new Set([...beforeDevice, ...selectedLabels])];
               if (afterDevice.length !== beforeDevice.length) {
                 await this._hass.callWS({ type: 'config/device_registry/update', device_id: deviceId, labels: afterDevice });
@@ -14637,15 +14659,34 @@ class EntityManagerPanel extends HTMLElement {
             labelId = created.label_id;
             existingLabelsByName.set(normalizeLabelName(labelName), created);
           }
-          await Promise.all(selected.map(eid => {
-            const cur = [...(entityCurrentLabels.get(eid) || new Set())];
-            if (cur.includes(labelId)) return null;
-            return this._hass.callWS({ type: 'config/entity_registry/update', entity_id: eid, labels: [...cur, labelId] });
-          }).filter(Boolean));
-          const sug = triggerBtn?.closest('.em-label-sug-card');
-          if (sug) sug.innerHTML = `<div style="padding:8px 4px;color:var(--em-success);font-size:13px">✓ "${this._escapeHtml(displayName)}" applied to ${selected.length} entit${selected.length !== 1 ? 'ies' : 'y'}</div>`;
+          // One entity at a time through _addLabelToEntity: it reads the
+          // entity's labels as they are now (the list this view was built from
+          // goes stale as soon as anything is applied) and records an undo step.
+          const failed = [];
+          for (const eid of selected) {
+            try {
+              await this._addLabelToEntity(eid, labelId, 'entity');
+              const known = entityCurrentLabels.get(eid) || new Set();
+              known.add(labelId);
+              entityCurrentLabels.set(eid, known);
+            } catch {
+              failed.push(eid);
+            }
+          }
           this.labeledEntitiesCache = null; this.labeledDevicesCache = null; this.labeledAreasCache = null;
-        } catch {
+          const applied = selected.length - failed.length;
+          if (failed.length) {
+            this._showToast(
+              `"${displayName}" applied to ${applied} of ${selected.length}; failed: ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? '…' : ''}`,
+              'warning',
+            );
+            if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = `Apply to ${entityIds.length}`; }
+          } else {
+            const sug = triggerBtn?.closest('.em-label-sug-card');
+            if (sug) sug.innerHTML = `<div style="padding:8px 4px;color:var(--em-success);font-size:13px">✓ "${this._escapeHtml(displayName)}" applied to ${applied} entit${applied !== 1 ? 'ies' : 'y'}</div>`;
+          }
+        } catch (e) {
+          this._showToast(`Could not apply "${displayName}": ${e.message || e}`, 'error');
           if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = `Apply to ${entityIds.length}`; }
         }
       });
