@@ -351,7 +351,10 @@ class EntityManagerPanel extends HTMLElement {
     this._brandsToken = '';
     
     // Sidebar state
-    this.sidebarCollapsed = this._readPref('em-sidebar-collapsed') === 'true';
+    // On a phone the sidebar is a drawer over the content, so it starts closed
+    // whatever was saved; on a wide screen it is part of the layout and the
+    // saved choice applies.
+    this.sidebarCollapsed = window.innerWidth <= 768 || this._readPref('em-sidebar-collapsed') === 'true';
     // Which sidebar sections are open — stored as array of IDs; default all closed
     this.sidebarOpenSections = new Set(this._loadFromStorage('em-sidebar-sections', []));
     
@@ -4203,7 +4206,7 @@ class EntityManagerPanel extends HTMLElement {
     ];
 
     const toc = sections.map(s =>
-      `<a class="help-toc-item" href="#help-${s.id}" style="display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:6px;color:var(--em-text-secondary);text-decoration:none;font-size:13px;transition:background 0.1s">
+      `<a class="help-toc-item" href="#help-${s.id}" style="display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:6px;color:var(--em-text-secondary);text-decoration:none;font-size:13px;transition:background 0.1s;flex-shrink:0;white-space:nowrap">
          <span style="width:18px;text-align:center;display:flex;align-items:center;justify-content:center">${this._icon(s.icon, '16px')}</span>${s.title}
        </a>`
     ).join('');
@@ -4213,7 +4216,7 @@ class EntityManagerPanel extends HTMLElement {
       color: 'var(--em-primary)',
       extraClass: 'em-wide',
       contentHtml: `
-        <div style="display:flex;gap:0;max-height:520px;overflow:hidden">
+        <div class="em-help-layout">
           <style>
             .help-toc-item:hover { background: var(--em-bg-secondary) !important; color: var(--em-primary) !important; }
             .help-section { margin-bottom: 24px; scroll-margin-top: 8px; }
@@ -4224,12 +4227,12 @@ class EntityManagerPanel extends HTMLElement {
           </style>
 
           <!-- TOC column -->
-          <nav style="width:190px;flex-shrink:0;overflow-y:auto;border-right:1px solid var(--em-border);padding:8px 6px;display:flex;flex-direction:column;gap:1px">
+          <nav class="em-help-toc">
             ${toc}
           </nav>
 
           <!-- Content column -->
-          <div id="help-content" style="flex:1;overflow-y:auto;padding:16px 20px;min-width:0">
+          <div id="help-content" class="em-help-content">
 
             <div class="help-section" id="help-search">
               <h3>${this._icon(EM_ICONS.search, '16px')} Search &amp; Filter</h3>
@@ -11897,8 +11900,8 @@ class EntityManagerPanel extends HTMLElement {
           <button class="em-inline-refresh-btn" title="Refresh">${svgRefresh}</button>
         </div>
         <div class="em-inline-view-body">
-          <div style="display:flex;gap:12px;align-items:flex-start">
-            <div id="act-insights" style="display:none;width:290px;flex-shrink:0;overflow-y:auto"></div>
+          <div class="em-act-layout">
+            <div id="act-insights" class="em-act-insights" style="display:none"></div>
             <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">
               <div id="act-filter-panel"></div>
               <div id="act-log-body" style="min-height:80px;display:flex;align-items:center;justify-content:center">
