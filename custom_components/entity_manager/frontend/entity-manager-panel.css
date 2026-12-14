@@ -5120,6 +5120,9 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
   #main-content {
     margin-left: 0 !important;
+    /* The base rule has no side padding, which left every card touching the
+       screen edge on a phone. */
+    padding: 0 12px 32px;
   }
   
   /* Darken main content when sidebar is open */
@@ -7110,8 +7113,18 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
 
 /* ===== MOBILE OVERRIDES — group controls ===== */
 @media (max-width: 768px) {
+  /* The buttons no longer fit beside the title: give them their own line
+     instead of letting them run off the right edge. */
+  .smart-group-header {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
   .smart-group-actions {
     flex-wrap: wrap;
+    flex-basis: 100%;
+    margin-left: 0;
+    margin-right: 0;
+    justify-content: flex-end;
   }
   .smart-group-actions .em-mini-btn {
     font-size: 11px;
@@ -7364,6 +7377,77 @@ entity-manager-panel[data-theme="dark"] .device-select-checkbox {
   box-shadow: var(--em-shadow-hover);
 }
 .em-notif-dropdown.active { display: block; }
+@media (max-width: 480px) {
+  /* 340 px hanging from the bell runs off the left edge of a phone */
+  .em-notif-dropdown {
+    position: fixed;
+    top: calc(var(--em-header-h) + 6px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-height: 70vh;
+  }
+}
+
+/* ===== HELP GUIDE AND ACTIVITY LOG LAYOUT ===== */
+.em-help-layout {
+  display: flex;
+  gap: 0;
+  max-height: 520px;
+  overflow: hidden;
+}
+.em-help-toc {
+  width: 190px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  border-right: 1px solid var(--em-border);
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.em-help-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px;
+  min-width: 0;
+}
+.em-act-layout {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.em-act-insights {
+  width: 290px;
+  flex-shrink: 0;
+  overflow-y: auto;
+}
+@media (max-width: 680px) {
+  /* Contents becomes a strip to swipe along the top; the text gets the width */
+  .em-help-layout {
+    flex-direction: column;
+    max-height: 72vh;
+  }
+  .em-help-toc {
+    width: auto;
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: none;
+    border-bottom: 1px solid var(--em-border);
+  }
+  .em-help-content {
+    padding: 12px 12px;
+  }
+  /* Insights above the events, not beside them */
+  .em-act-layout {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .em-act-insights {
+    width: auto;
+  }
+}
 .em-notif-hdr {
   display: flex;
   justify-content: space-between;

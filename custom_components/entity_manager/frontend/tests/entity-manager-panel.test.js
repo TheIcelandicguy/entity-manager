@@ -1388,6 +1388,28 @@ describe('_hasDoubledName(entityId, friendlyName)', () => {
   });
 });
 
+describe('the sidebar on first load', () => {
+  const realWidth = window.innerWidth;
+  afterEach(() => {
+    window.innerWidth = realWidth;
+    localStorage.removeItem('em-sidebar-collapsed');
+  });
+
+  it('starts closed on a phone even when it was left open', () => {
+    localStorage.setItem('em-sidebar-collapsed', 'false');
+    window.innerWidth = 390;
+    expect(makePanel().sidebarCollapsed).toBe(true);
+  });
+
+  it('follows the saved choice on a wide screen', () => {
+    window.innerWidth = 1440;
+    localStorage.setItem('em-sidebar-collapsed', 'false');
+    expect(makePanel().sidebarCollapsed).toBe(false);
+    localStorage.setItem('em-sidebar-collapsed', 'true');
+    expect(makePanel().sidebarCollapsed).toBe(true);
+  });
+});
+
 describe('_deviceSlug(name)', () => {
   it('slugifies a device name the way entity IDs are spelled', () => {
     const el = makePanel();
